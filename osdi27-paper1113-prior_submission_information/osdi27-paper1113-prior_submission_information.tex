@@ -1,0 +1,101 @@
+% OSDI 2027 paper 1113 --- prior submission information (revision cover letter).
+% Stand-alone document; compile with pdflatex.
+% Content checked against the paper build of 2026-12-08 (CXL-ANNS-KX/paper/main.pdf).
+% Numbered items are plain paragraphs (no list environments, no hanging indent).
+\documentclass[letterpaper,10pt]{article}
+\usepackage[top=0.85in,bottom=0.85in,left=0.9in,right=0.9in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\pagestyle{plain}
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{1.5em}
+
+\begin{document}
+
+\begin{center}
+  \textbf{OSDI 2027 Revision Cover Letter}\\[0.3em]
+  \textbf{CommitANN: Graph ANNS over Flash-Backed CXL Memory}
+\end{center}
+
+Dear Program Committee,
+
+We have revised CommitANN around the boundary between graph traversal and full-precision reranking.
+Once traversal fixes the candidate set, the runtime knows which vector pages reranking will require.
+The revision explains how this information enables page fetching before reranking, why scheduling
+across queries is still needed, and what the current experiments establish.
+
+\textbf{1. From candidate commitment to a concrete execution contract (Sections 1 and 4--5; Figures
+4--5, Algorithms 1--2).}
+The design follows the data through traversal, page fetching, host copying, and reranking.
+Reranking begins only after every required page is available in its Host DRAM reranking buffer;
+residency in the backend page cache alone is insufficient.
+Algorithm~1 forms each fetch batch from current page state, and worker-owned reranking buffers with
+separated completion handling preserve this readiness condition.
+Since each committed query exposes only a finite batch of fetches, the scheduler admits independent
+queries and runs those whose data is ready (Algorithm~2).
+
+\textbf{2. Motivation tied to the measured access path (Section 3; Figures 2--3 and Table 1).}
+Cache hits and backing-SSD misses are measured on the same evaluation platform, replacing the
+earlier comparison of a CXL-DRAM access with a CXL-SSD read.
+The measured gap is $11.3$--$20.4\times$.
+At the $81.2\,\mu$s miss latency, a cold LAION-10M search serializes up to $19$\,ms of backing
+reads inside reranking.
+The page-coverage experiment is explicitly a replay of fixed candidate-page sets: it measures the
+traffic cost of fetching beyond the required pages and does not estimate online
+speculative-prefetch accuracy.
+A new measurement shows one query sustaining an effective queue depth of $0.98$ against a
+saturation depth of $974$, while throughput rises $4.1\times$ from one to eight concurrent queries
+at constant recall.
+
+\textbf{3. Positioning against the closest systems (Sections 1, 7, and 8; Figure 1).}
+We clarify the distinction from PipeANN's traversal-time I/O overlap, CXL-ANNS's graph caching,
+speculative prefetching and endpoint distance computation, and Cosmos's memory-resident CXL design.
+CommitANN addresses a Flash-backed corpus with a bounded device DRAM cache and host-side reranking.
+Its contribution is the use of a committed dependency set to govern fetching and reranking;
+prefetching and concurrency themselves are established techniques.
+Because CXL-ANNS relies on custom CXL endpoint accelerators evaluated via gem5 and FPGA simulation,
+the evaluation compares against a resident CPU+CXL reference instead of reproducing that system.
+
+\textbf{4. Results with explicit comparison conditions (Sections 5, 6.1--6.2, and 6.5; Figures 6
+and 10; Tables 2--5).}
+The evaluation runs on an FPGA platform that emulates a Flash-backed CXL device over two physical
+$1.92$\,TB NVMe SSDs; the earlier submission described a $32$\,GiB physical CXL-DRAM tier and a
+physical CXL-SSD tier.
+A $4$\,GiB host-side page cache emulates the device DRAM cache, and cache misses issue $4$\,KiB
+reads through NVMe queues held by the FPGA (Table~2).
+Five-run medians with 95\% confidence intervals support $1.83$--$2.45\times$ Demand's throughput at
+identical internal recall across the three 10M-vector corpora.
+The setup separates search threads, active queries, and copy workers, so equal search-thread counts
+do not equalize total resources.
+PipeANN independently meets each recall target; we report its actual recall and full frontiers, and
+the two systems differ in search algorithm, data access path, and storage interface.
+We retain its wins at the primary YFCC point and across the LAION frontier.
+The resident reference is a supplementary service comparison on T2I-1M; the fully resident
+configuration achieves $4.15\times$ CommitANN's throughput at $1$\,GiB (Table~4).
+A new open-loop study sweeps five offered rates from $0.25\lambda_0$ to $1.25\lambda_0$ and
+includes queueing in P99 (Figure~10, Table~5).
+
+\textbf{5. Mechanism benefits and costs (Sections 6.3--6.4; Figures 7--9).}
+The ablations distinguish batched fetching, coalescing, and shared scheduling.
+At eight active queries under identical resources, post-commitment batch fetching raises throughput
+$9.4\%$ and lowers P99 latency $17.3\%$ against early asynchronous fetching.
+Backend read counts differ by less than $0.05\%$, so the gain comes from execution organization
+rather than fewer reads.
+The serialized-to-batched comparison also increases copy parallelism, disclosed in the
+supplementary material.
+At eight search threads, sharing the scheduler and copy pool adds $2.8$--$7.4\%$ throughput over
+per-thread pipelines, with P99 increases of $0.3$--$1.6$\,ms.
+The I/O analysis separates runtime page requests from OS block-device counters (Figure~8).
+
+\textbf{6. Limits of the current evidence (Sections 6.5 and 8; Figure 11).}
+Expanding the host-side page cache from 1 to $8$\,GiB raises throughput from 466 to 666\,QPS, with
+tail-latency gains saturating above $4$\,GiB (Figure~11).
+Cold queries and sparse arrivals can still expose Flash read latency, and the admission limit
+bounds concurrency rather than strict tail-latency targets under overload.
+The supplementary material reports rare per-query delays beyond P99 whose cause the records do not
+identify.
+Native Flash-backed CXL.mem devices, direct CXL-DRAM reranking, and larger-scale indexes remain
+future work; the resident reference is a calibrated CPU+CXL baseline, not the CXL-ANNS system.
+
+\end{document}
