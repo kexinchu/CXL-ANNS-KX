@@ -1,163 +1,153 @@
 % =============================================================================
-% §4 Design  — Route A: all five modules. Target: 2.5--2.8 pages.
-% 4.5/5 bar: each module names the finding it answers; interfaces are concrete;
-% what is forbidden is as clear as what is done.
-% 填写: 换 Fig.~6--8；补 API 名字与真实阈值；不要新增第六个“也做了”的模块。
+% §4 Design --- fixed page requirements guide fetching and execution.
 % =============================================================================
 \section{Design}
 \label{sec:design}
 
-\sys{} is a userspace ANNS runtime plus a thin residency plane in front of host DRAM, a bounded window that plays the role of CXL-DRAM, and a flash-backed CXL address space that holds $D$ (Figure~\ref{fig:design-arch}).
-Search is still best-first graph walk.
-The service contract is a \emph{split}: prefetch and continuous batching may touch CXL-SSD; the scoring thread may not.
-A hop that computes a full-precision distance from bytes that were not already in the window is a hide failure, not a successful promote.
-
-The wise prefetcher turns a committed PQ rerank set into one precise page batch before full-precision scoring.
-That precision does not remove the query's materialization barrier: its rerank still waits for its own batch.
-Continuous batching exploits the independence across queries to cover that wait with other useful work.
-The modules below separate these two roles and the evaluation tests them independently.
+\subsection{Overview}
+\label{sec:design-overview}
 
 \begin{figure*}[t]
   \centering
-  \phbox{0.98\textwidth}{3.8cm}{%
-    Fig.~6 placeholder --- architecture:\\
-    top: Placement $|$ Window admit $|$ Prefetch+\texttt{cont} $|$ $L$ ctrl;\\
-    middle: residency plane (fill off crit path / score from window);\\
-    bottom: host DRAM (graph/PQ) $|$ window $=$ virtual CXL-DRAM $|$ CXL-SSD.}
-  \caption{\sys{} architecture.
-    From the host, scored bytes look like CXL-DRAM; capacity is CXL-SSD.
-    The residency plane is the only path that moves full-precision bytes.
-    Search never page-faults a neighbor ``to be helpful.''
-    \textbf{Fill-in:} use shipped names (\texttt{PREFETCH\_BATCH}, DramWindow); mark \texttt{vmem\_sw}.}
-  \Description{Layered architecture of the ANNS runtime over three memory tiers.}
+  \input{figs/fig_design_system}
+  \caption{Query execution with a shared copy-worker pool and per-worker query state and reranking buffers; one search worker is shown and others are identical. The target CXL device holds the page cache; the FPGA-emulated device keeps it in host memory over physical NVMe SSDs.}
   \label{fig:design-arch}
 \end{figure*}
 
-\subsection{D1: Semantic placement}
-\label{sec:d1}
+\sys{} stores full-precision vectors in device-side Flash while keeping the graph and PQ codes in Host DRAM. Every fetching and scheduling decision derives from the final candidate set rather than mid-traversal speculation. The runtime converts those final candidates into explicit page-fetch tasks, and the same page requirements determine which transfers remain and when reranking may begin. This decouples page fetching from reranking (C1) while preserving the candidate selection algorithm.
 
-Table~\ref{tab:placement} is the default map.
-The graph adjacency and the PQ codebook are touched on every hop and are small relative to the full-precision corpus; they live in host DRAM so they never compete with vectors for the CXL-SSD window (F2, F7).
-Query state (candidates, visited set, thread-local arenas) is likewise host-local.
-Full-precision vectors default to the CXL-SSD address space.
-A bounded \emph{hub / shared hot set} of vector pages is explicitly cached into the window or into CXL-DRAM (\S\ref{sec:d3}).
-Only full-precision vectors in a committed rerank set become prefetch candidates; a discovered frontier does not (F3).
+Figure~\ref{fig:design-arch} traces one query through three steps. \textbf{1. Graph traversal} runs on a search worker, selects candidates using the host graph and PQ codes, and forms page requests for the selected vectors. \textbf{2. Page fetching (C1, C2)} runs on a shared copy-worker pool, which reads pages through the device DRAM cache into separate transfer buffers; bounding requests by the final candidates avoids speculative transfers. The owning search worker then installs completed pages into its private Host DRAM reranking buffer. \textbf{3. Reranking (C3)} computes exact distances from that buffer once all required pages are present and returns the top-$k$ results, while independent queries cover the fetch wait.
 
-This is a deliberate difference from DiskANN, where adjacency and vectors share SSD sectors.
-We pay a modest host-DRAM tax for the graph in order to stop the window from turning into an accidental adjacency cache.
+Because waiting for final candidates gives up overlap with the same query's traversal, two mechanisms coordinate execution. The \emph{fetch organizer} limits redundant transfers and small reads using known page requirements (C2), while \emph{Continuous Batching}~\cite{orca} runs independent queries while those transfers complete (C3). To compose both mechanisms safely, \sys{} separates read submission, page installation, and reranking admission: transfers can finish while the owning search worker is busy, and a query advances only once its required pages are ready.
 
-\begin{table}[t]
-  \caption{Default placement. \textbf{Fill-in:} bytes on the corpus you report (e.g., 25M $\times$ dim).}
-  \label{tab:placement}
-  \small
-  \begin{tabular}{@{}p{0.28\columnwidth}p{0.22\columnwidth}p{0.42\columnwidth}@{}}
-    \toprule
-    Object & Default tier & Why \\
-    \midrule
-    Graph ($R$ neighbors) & host DRAM & every hop; keep off the window \\
-    PQ / codebook        & host DRAM & tiny, extremely hot \\
-    Query / visited      & host DRAM & per-worker state \\
-    Full-precision vec.  & CXL-SSD   & capacity \\
-    Entry / soft-pin     & window (tiny) & F7; LFU hot set demoted \\
-    Committed rerank vec. & window via prefetch & F3, F5; score only if resident \\
-    \bottomrule
-  \end{tabular}
-\end{table}
+\subsection{Separating Selection and Fetching}
+\label{sec:design-commitment}
 
-\subsection{D2: Wise prefetch at candidate commitment}
-\label{sec:d2}
+The runtime must choose when to start reading full-precision vectors. Demand fetching stalls distance computation on missing pages, whereas mid-traversal fetching risks transferring vectors later evicted from the candidate pool. \sys{} instead places the boundary at the end of candidate selection, when the complete reranking set is known and reads can be organized before full-precision scoring begins.
 
-\paragraph{When: after commitment.}
-The host first completes its approximate beam using the adjacency graph and PQ codes, without reading full-precision vectors from Flash.
-When that beam commits the bounded rerank set $C_L$, the prefetcher issues immediately: after uncertainty has been pruned, but before exact scoring dereferences any vector in $C_L$.
-This trigger deliberately gives up speculative lead time to avoid moving payload for candidates that will not survive.
-The single-query path may still wait for materialization to complete; the invariant is that the subsequent scoring loads do not themselves fault on Flash.
+This boundary is available because traversal reads the graph and PQ codes in Host DRAM. It can finish without fetching full-precision vectors from the device. The runtime then fixes the retained candidates $C_q$; we call this point \emph{candidate commitment}. A fixed ID-to-slot map records each vector's storage location, so $C_q$ determines all required pages $P_q$. Keeping this search metadata on the host makes the boundary possible, but its memory cost still grows with the dataset: about 200 bytes of host metadata per vector (adjacency list, PQ codes, and slot map), roughly 2\,GB for the 10M datasets in Section~\ref{sec:eval}.
 
-\paragraph{What: the committed payload.}
-The residency plane maps the IDs in $C_L$ to their full-precision vector pages, removes pages that are resident or already in flight, and deduplicates the rest.
-Every requested page is therefore justified by at least one vector that exact reranking will consume.
-Adjacency, PQ codes, speculative neighbors, and unused frontier records are not part of this wave.
-Because Flash moves 4\,KiB pages, however, a justified page may still carry vector slots that this query will not score.
+Commitment fixes the required data even as page availability changes: buffered pages may be replaced and in-flight reads may complete while a query waits. The runtime therefore retains $C_q$ while forming remaining requests from current page state, preserving the graph, search budget, and candidate identifiers.
 
-\paragraph{How: make each page useful.}
-Offline, a co-use-aware layout groups vectors that disjoint training searches tend to request together and places the resulting pages into short runs.
-Online, exact page filtering avoids duplicate movement, and the runtime fills gaps only in a short, sufficiently dense run; it never expands a sparse request into a whole SSD stripe.
-This combination targets useful payload per read rather than batch size alone.
-Unlike generic remote-memory or device-side sequential prefetchers~\cite{leap,cacheinhand}, the request is justified by the committed rerank set rather than an inferred address stream.
-We distinguish page precision (a fetched page contains any scored vector), vector-slot utilization (scored slots over all slots read), and extent utilization (requested pages over pages transferred after coalescing); vector-slot utilization is the direct measure of real in-page use.
+Preparing all required pages before reranking lets distance computations read host-buffer vectors without issuing storage reads. Each search worker owns a reranking buffer with resident page set $\mathcal{R}_H$, and checks the readiness condition
+\begin{equation}
+  \label{eq:readiness}
+  P_q \subseteq \mathcal{R}_H
+\end{equation}
+immediately before reranking, keeping those pages valid throughout the rank loop (Section~\ref{sec:design-buffer}). This policy requires enough buffer space to hold $P_q$ simultaneously and makes the query wait for its last required page. Since its traversal has ended, independent queries must supply the work that overlaps this wait.
 
-\begin{figure}[t]
+\subsection{Organizing Page Fetches}
+\label{sec:design-materialize}
+
+A fixed required set does not uniquely determine the backend requests. Some pages may already be available, while the granularity of the remaining reads determines their number and extra traffic. The fetch organizer therefore decides which required pages need new requests and which nearby requests to combine.
+
+
+\paragraph{Reusing buffered and in-flight pages.}
+Using the ID-to-slot map, the fetch organizer finds the pages holding each candidate vector $v$, denoted $\mathrm{pages}(v)$. Their union forms $P_q$, so candidates sharing a page generate a single requirement. Pages already in $\mathcal{R}_H$ need no transfer. Let $\mathcal{I}$ denote pages covered by active requests in the worker's pipeline; because those requests can also supply the current query, the fetch organizer skips them as well. This reuse is local to each search worker even though copy workers are shared.
+
+From $P_q \setminus (\mathcal{R}_H \cup \mathcal{I})$, the runtime builds the next batch $F_q$ by scanning retained candidates in their current order: each vector contributes its pages in ascending address, a page repeated by later candidates keeps its first position, and the sequence is cut at $B$ pages. Pages beyond the cut remain required for later submissions, which again skip resident and in-flight pages in the same order. Here $B$ caps the batch size before coalescing. Host-buffer reuse and device-cache hits differ: a buffered page is immediately usable by reranking, whereas a device-cache hit still must be copied into the host buffer. The backend resolves cache hits and misses after submission.
+
+For an illustrative query, suppose five candidates occupy pages $\{20,20,22,23,30\}$. If page 30 is buffered and page 23 is in flight, $P_q$ has four pages but only pages 20 and 22 need new requests; for $B\ge2$, $F_q=\{20,22\}$. Page 23 must still arrive before reranking can start, so having no new pages to request does not imply readiness.
+
+\paragraph{Combining adjacent requests.}
+Reading each page in $F_q$ separately issues many small I/O operations, whereas merging a sparse span wastes bandwidth on unused pages. For a nonempty batch, the fetch organizer sorts the batch's pages by address, computes the span $E=[\min F_q,\max F_q]$ over the sorted list, and measures its density:
+\begin{equation}
+  \rho(E) = \frac{|E \cap F_q|}{|E|}.
+\end{equation}
+The numerator counts pages selected for this batch, and the denominator counts all pages in the span; higher density means fewer extra pages. If the span holds at most $E_{\max}$ pages and its density is at least $\rho_{\min}$, the fetch organizer fills the holes and reads the whole span as one contiguous request; otherwise it issues the sorted pages as separate requests. Our implementation sets $E_{\max}=32$ pages and $\rho_{\min}=0.5$, capping span length and requiring at least half its pages to belong to $F_q$. In the example above, $E=[20,22]$ has density $2/3$, so the request includes page 21 to combine pages 20 and 22. This extra page is purely a transfer choice and does not alter $C_q$. Batches whose span fails the check still benefit from sorted issue: the storage layer combines address-adjacent reads (Section~\ref{sec:eval-ablate}).
+
+\paragraph{Supporting fetches with placement.}
+Offline placement aids these online decisions by packing co-accessed vectors onto the same or nearby pages. A greedy packer uses query-trace co-occurrence to place frequent pairs together. Updating the ID-to-slot map changes only physical locations; vector identifiers, adjacency lists, PQ codes, and traversal order stay unchanged. Online fetching consults the updated map to read fewer pages and form denser spans, adding host metadata without changing which candidates are reranked.
+
+Algorithm~\ref{alg:materialize} summarizes batch generation. Its output $X_q$ includes any extra pages admitted by coalescing, while an empty output means required pages are either all buffered or already in flight---cases the scheduler distinguishes via Equation~\eqref{eq:readiness}. Because requests are generated at submission from current state (including on retries), a query keeps $C_q$ fixed while completed reads and buffer replacements update its remaining work.
+
+\begin{algorithm}[t]
+  \footnotesize
+  \caption{Forming one fetch batch from current page state.}
+  \label{alg:materialize}
+  \begin{algorithmic}[1]
+    \Require fixed $C_q$; current host-buffer pages $\mathcal{R}_H$
+    \Require worker's in-flight set $\mathcal{I}$; batch page limit $B$
+    \Ensure required pages $P_q$; backend request set $X_q$
+    \State $P_q\gets\bigcup_{v\in C_q}\mathrm{pages}(v)$
+    \If{$P_q\subseteq\mathcal{R}_H$}
+      \State \Return $(P_q,\emptyset)$ \Comment{all pages resident}
+    \EndIf
+    \State $F_q\gets$ first $B$ pages, in candidate order, from $P_q\setminus(\mathcal{R}_H\cup\mathcal{I})$
+    \If{$F_q=\emptyset$}
+      \State \Return $(P_q,\emptyset)$ \Comment{missing pages in flight}
+    \EndIf
+    \State sort $F_q$ by page address
+    \State $E\gets[\min F_q,\max F_q]$
+    \If{$|E|\le E_{\max}$ \textbf{and} $\rho(E)\ge\rho_{\min}$}
+      \State $X_q\gets E$ \Comment{bounded coalescing}
+    \Else
+      \State $X_q\gets F_q$
+    \EndIf
+    \State \Return $(P_q,X_q)$
+  \end{algorithmic}
+\end{algorithm}
+
+\subsection{Scheduling Across Queries}
+\label{sec:design-schedule}
+
+Asynchronous reads free a search worker, but the query still waits for them to finish. Continuous Batching keeps independent queries active so the worker can traverse another query or rerank a ready one. With $T$ search workers and $S$ query slots per worker, up to $TS$ queries are active ($S=2$ in Section~\ref{sec:impl}). Each slot holds a query across traversal, fetching, and reranking; waiting for data retains the slot, so multiple slots give the worker other queries to run while one waits.
+
+\paragraph{Separating search and transfer work.}
+Search workers run candidate selection and reranking, while a shared copy-worker pool executes page fetches so search workers never block on backend reads. Copy workers serve batches from any search worker, but query state, in-flight tracking, and reranking buffers stay private to each owning search worker, sharing transfer capacity without requiring a single shared buffer.
+
+\paragraph{Submitting reads.}
+Query slots and read admission govern separate resources. A service-wide fetch-batch admission limit $Q_{\max}$ ($Q_{\max}=T$ in Section~\ref{sec:impl}) controls submission to the copy pool. When an admission permit is available, the fetch organizer forms requests from current page state using Algorithm~\ref{alg:materialize}. If submission is blocked---either because no permit is available or the worker's fetch pipeline is full---the query retains $C_q$ as a \emph{pending submission} for a later pass. A fully buffered query needs no batch, while one reusing in-flight pages still waits for installation.
+
+Each submitted batch holds one permit until its owning search worker observes that all copy tasks in the batch have completed; returning this permit requires neither page installation nor query completion. Query slots, admission permits, and hardware queue depth thus have distinct meanings and lifetimes: the admission limit is a configured submission cap, not a measure of device utilization.
+
+\paragraph{Processing completions.}
+Algorithm~\ref{alg:schedule} shows one scheduling pass. A worker first installs completed pages and reclaims transfer buffers for fully installed batches, then checks copy completions to return admission permits. Separating these checks accounts for copies finishing between installation and permit release. Next, the worker prioritizes pending submissions when a permit is available, followed by new traversals in free slots, reranking of covered queries, and re-issuing missing pages for uncovered queries. Because each new traversal ends with a submission attempt, this priority keeps reads in flight while the worker computes, whereas reranking first would revert to running one query and waiting on its I/O. Installation updates page availability, and Equation~\eqref{eq:readiness} determines when a waiting query can rerank.
+
+Figure~\ref{fig:design-pipe} illustrates the resulting schedule, including an installation delay when a copy finishes while its owner is reranking another query. When no compute work is ready, the worker continues draining completions. Adding query slots exposes more overlap at the cost of holding more query state, and still requires independent queries to be available.
+
+\begin{algorithm}[t]
+  \footnotesize
+  \caption{One scheduling pass for a search worker.}
+  \label{alg:schedule}
+  \begin{algorithmic}[1]
+    \Require worker's query slots and private reranking buffer
+    \State Install completed pages; reclaim consumed transfer buffers
+    \State Return admission permits for batches whose copies have completed
+    \If{a pending submission $q$ exists and a permit is available}
+      \State Try submitting $q$ using Algorithm~\ref{alg:materialize}
+    \ElsIf{a query slot is free and another query is available}
+      \State Traverse the new query and fix its candidates $C_q$
+      \State Try submission; retain $C_q$ if deferred
+    \ElsIf{a waiting query $q$ has $P_q\subseteq\mathcal{R}_H$}
+      \State Rerank $q$ \Comment{no installation during the rank loop}
+      \State Return results and release $q$'s query slot
+    \ElsIf{a waiting query $q$ misses pages}
+      \State Try re-issuing them using Algorithm~\ref{alg:materialize} \Comment{skips in-flight pages}
+    \Else
+      \State Yield before the next scheduling pass
+    \EndIf
+  \end{algorithmic}
+\end{algorithm}
+
+\begin{figure}[tbp]
   \centering
-  \resizebox{0.88\columnwidth}{!}{\input{sections/fig_design_wise}}
-  \caption{Wise prefetch answers three questions.
-    \emph{When}: after PQ navigation commits $C_L$.
-    \emph{What}: only missing unique pages of its full-precision vectors.
-    \emph{How}: co-use-aware placement, exact filtering, and dense short runs increase useful vector slots per Flash read.}
-  \Description{A left-to-right pipeline showing PQ candidate commitment, selection of missing full-precision vector pages, locality-aware request formation, materialization into the CXL cache and host window, and exact reranking.}
-  \label{fig:design-promote}
+  \resizebox{0.98\columnwidth}{!}{\input{sections/fig_design_cont}}
+  \caption{Illustrative schedule with two query slots per worker and a fetch-batch admission limit of two; Q0 and Q1 use one worker, and Q2 uses another. Q1 waits for its owner to install completed pages. Q2 waits for Q0's owner to observe copy completion and return its admission permit.} \Description{Three query lanes show graph traversal, candidate-vector fetching, and reranking across two workers. Q1 waits for its owner to install completed pages; Q2 waits for an admission permit. Q1's batch still holds a permit while its owner reranks Q0 and has not yet processed Q1's completion. Installation is not a condition for returning a permit. Durations are illustrative.}
+  \label{fig:design-pipe}
 \end{figure}
 
-\subsection{D3: Entry pin and soft-pin (hot set demoted)}
-\label{sec:d3}
+\subsection{Keeping Reranking Data Valid}
+\label{sec:design-buffer}
 
-Single-query deepening is a bad way to spend a small window (F4, F7).
-A 64\,MiB shared LFU set raised hit rate and \emph{destroyed} QPS on a warm protocol (14.3$\rightarrow$2.4); we do not ship it as D3.
-What remains is a tiny hard pin of the entry subgraph ($\le$32\,MiB) and a hop-decaying soft-pin of recently installed pages.
-Pinning is never implicit in a page fault.
-Cross-query reuse, if it happens, is because committed materialization left useful pages in the window---not because an LFU daemon is competing with search.
+Transfer completion only signals that data has arrived, whereas reranking requires every page in $P_q$ to be present and stay valid throughout scoring. \sys{} enforces Equation~\eqref{eq:readiness} by separating transfer completion, buffer installation, and data use, a separation required because multiple queries share a worker's buffer and pending reads.
 
-\subsection{D4: Hide engine --- wise prefetch and continuous batching}
-\label{sec:d4}
+\paragraph{Installing pages through their owner.}
+Copy workers fill per-batch transfer buffers and publish completion, after which the owning search worker copies those pages into its reranking buffer. Copy workers can therefore fetch for other queries without mutating pages currently read by the search worker. Once all pages in a batch are installed, its transfer buffers are reclaimed; this lifetime is separate from the admission permit returned upon observing copy completion, while the query holds its slot until completion.
 
-\paragraph{A query-local barrier.}
-D2 creates one precise materialization wave after PQ navigation commits $C_L$,
-but the same query cannot rerank until that wave completes.
-Better page selection alone therefore cannot keep Flash busy.
+Before reranking, the search worker rechecks $P_q\subseteq\mathcal{R}_H$; it performs no further page installation during that rank loop. Other copy workers may finish transfers, but their pages remain in transfer buffers until the owner resumes installation. This keeps the vector addresses and contents used by reranking valid. After the query finishes, installed pages can remain in the buffer for reuse, subject to replacement.
 
-\paragraph{Cross-query overlap.}
-The barrier is local to a query, not to the service: while one query waits,
-another can navigate, materialize its own committed wave, or rerank resident
-bytes.
-Continuous batching interleaves these stages so host work and Flash access
-coexist (Figure~\ref{fig:design-pipe}).
-Like continuous scheduling in other staged serving systems~\cite{orca}, it
-admits work at a semantic boundary---candidate commitment rather than a model
-iteration.
+\paragraph{Rechecking coverage and retrying.}
+Page residency can change while a query waits. Extending the example in Section~\ref{sec:design-materialize}, suppose the query needs pages $\{20,22,23,30\}$ and initially reuses buffered page 30, which is later evicted as other queries' pages are installed. Completing the reads for pages 20, 22, and 23 does not restore page 30, so the query fails the readiness check despite its reads finishing. A completion flag therefore cannot replace Equation~\eqref{eq:readiness}. An uncovered query keeps $C_q$ intact: its worker immediately re-issues the missing pages, skipping resident and in-flight pages, without repeating traversal or changing candidates.
 
-\paragraph{Bounded admission.}
-The runtime bounds in-flight query stages and admits another committed wave as
-capacity becomes available, avoiding both device bubbles and an unbounded work
-queue.
-It neither predicts future candidates nor implements adaptive queue-depth
-control.
-
-\paragraph{Semantic invariance.}
-Each query retains the same graph, PQ codes, beam budget, and visited state, and
-reranks only after its own pages are resident.
-Batching changes timing, but not its candidate set or recall.
-
-\begin{figure*}[t]
-  \centering
-  \resizebox{0.98\textwidth}{!}{\input{sections/fig_design_cont}}
-  \caption{Continuous batching fills the service-level bubbles left by a
-    single precise materialization wave.
-    When Q0 waits for its committed pages, Q1 and Q2 contribute navigation,
-    Flash materialization, or reranking under a bounded in-flight budget.
-    Each query still crosses its own materialization barrier before reranking,
-    so scheduling changes timing but not search semantics.}
-  \Description{Three query timelines overlap host-side PQ navigation,
-    bounded asynchronous Flash materialization, and exact reranking.  Each
-    query reranks only after its own committed pages become resident.}
-  \label{fig:design-pipe}
-\end{figure*}
-
-\subsection{D5: Observability}
-\label{sec:d5}
-
-Every experiment in~\S\ref{sec:eval} is required to report hide counters first: fraction of full-precision scores whose bytes were already in the window (\texttt{score\_from\_window}), critical-path NAND wait (\texttt{crit\_wait\_ns}), and device-fill/wall overlap, then QPS at the iso-recall floor.
-Prefetch efficiency is reported as page precision, vector-slot utilization, and extent utilization; a page touched once is not evidence that all of its payload was useful.
-QPS without those counters is not a hide result.
-
-\paragraph{What we refuse to hide.}
-If a module cannot move \texttt{crit\_wait\_ns} or \texttt{score\_from\_window} in an ablation, it is removed from the contribution list rather than kept as decoration.
-An LFU hot set that raises hit rate and drops QPS is already in that bin.
+The ownership rule uses temporary transfer storage and an additional host copy to keep the reranking buffer stable during computation. It also defers installation for other queries while the owner reranks. These costs accompany the overlap provided by separate copy workers; page arrival alone does not remove the query's remaining wait.

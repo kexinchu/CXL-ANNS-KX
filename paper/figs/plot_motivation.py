@@ -7,17 +7,18 @@ from pathlib import Path
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.patches import Patch
 
 OUT = Path(__file__).resolve().parent
 mpl.rcParams.update(
     {
         "font.family": "serif",
-        "font.size": 8,
-        "axes.labelsize": 8,
-        "axes.titlesize": 8,
-        "xtick.labelsize": 7.5,
-        "ytick.labelsize": 7.5,
-        "legend.fontsize": 7,
+        "font.size": 14,
+        "axes.labelsize": 14,
+        "axes.titlesize": 14,
+        "xtick.labelsize":13,
+        "ytick.labelsize": 13,
+        "legend.fontsize": 12,
         "pdf.fonttype": 42,
         "ps.fonttype": 42,
         "pdf.use14corefonts": False,
@@ -50,7 +51,7 @@ def fig3_cliff():
     x = np.arange(len(datasets))
     w = 0.36
 
-    fig, ax = plt.subplots(figsize=(6.4*0.8, 4.8*0.6))
+    fig, ax = plt.subplots(figsize=(6.4*0.8, 4.8*0.5))
     ax.tick_params(labelsize=12)
     ax.xaxis.label.set_size(12)
     ax.yaxis.label.set_size(12)
@@ -116,121 +117,115 @@ def fig3_cliff():
 
 
 def fig4_pathology():
+    """Two single-column PDFs: spatial admission, then semantic prefetch."""
+    rec_qps, page_qps = 33.5, 9.3
+    rec_nand, page_nand = 9.858, 36.493
+    qps = np.array([25.9, 21.0, 15.2, 5.0])
+    names = ["None", "1", "2", "8"]
+    prec = ["", "82%", "68%", "29%"]
+
     fig4_rc = {
-        "font.size": 12,
-        "axes.labelsize": 12,
-        "axes.titlesize": 12,
-        "xtick.labelsize": 12,
-        "ytick.labelsize": 12,
+        "font.size": 14,
+        "axes.labelsize": 14,
+        "axes.titlesize": 14,
+        "xtick.labelsize": 13,
+        "ytick.labelsize": 13,
         "legend.fontsize": 12,
     }
-    figsize = (6.4 * 0.8, 4.8 * 0.6)
+    save = dict(
+        format="pdf",
+        bbox_inches="tight",
+        pad_inches=0.02,
+        metadata={"Creator": "matplotlib vector"},
+    )
 
     with mpl.rc_context(fig4_rc):
-        # (a) Record-granular vs. 16-KB page admission — F2.
-        fig, ax = plt.subplots(figsize=figsize, layout="constrained")
-        categories = ["Record", "Page 16 KB"]
-        qps = np.array([33.5, 9.3])
-        nand_k = np.array([9.858, 36.493])
-        x = np.arange(len(categories))
-        width = 0.34
-        qps_bars = ax.bar(
-            x - width / 2,
-            qps,
-            width=width,
-            color=C_DARK,
-            edgecolor="black",
-            linewidth=0.8,
-            label="QPS",
-            zorder=3,
+        fig, ax = plt.subplots(figsize=(6.4*0.6, 4.8*0.55))
+        qps_scale = rec_qps
+        nand_scale = page_nand
+        h = 0.38
+        y_qps_rec, y_qps_page = 3.05, 2.52
+        y_nand_rec, y_nand_page = 1.18, 0.65
+        ax.barh(
+            y_qps_rec, rec_qps / qps_scale, height=h,
+            color=C_LIGHT, edgecolor="black", linewidth=0.7, zorder=3,
         )
-        ax2 = ax.twinx()
-        nand_bars = ax2.bar(
-            x + width / 2,
-            nand_k,
-            width=width,
-            color=C_LIGHT,
-            edgecolor="black",
-            linewidth=0.8,
-            hatch="//",
-            label="NAND reads",
-            zorder=3,
+        ax.barh(
+            y_qps_page, page_qps / qps_scale, height=h,
+            color=C_DARK, edgecolor="black", linewidth=0.7, zorder=3,
         )
-        ax.set_xticks(x)
-        ax.set_xticklabels(categories)
-        ax.set_ylabel("Throughput (QPS)")
-        ax2.set_ylabel("NAND reads (thousands)")
-        ax.set_ylim(0, 44)
-        ax2.set_ylim(0, 48)
-        ax.set_title("(a) Coarse admission wastes fills")
-        ax.bar_label(qps_bars, labels=["33.5", "9.3"], padding=3)
-        ax2.bar_label(nand_bars, labels=["9.9", "36.5"], padding=3)
-        ax.text(
-            0.50,
-            0.76,
-            "3.6× lower QPS\n3.7× more NAND",
-            transform=ax.transAxes,
-            ha="center",
-            va="center",
+        ax.barh(
+            y_nand_rec, rec_nand / nand_scale, height=h,
+            color=C_LIGHT, edgecolor="black", linewidth=0.7, zorder=3,
         )
-        h1, l1 = ax.get_legend_handles_labels()
-        h2, l2 = ax2.get_legend_handles_labels()
+        ax.barh(
+            y_nand_page, page_nand / nand_scale, height=h,
+            color=C_DARK, edgecolor="black", linewidth=0.7, zorder=3,
+        )
+        # ax.barh(
+        #     y_nand_page, (page_nand - rec_nand) / nand_scale, height=h,
+        #     left=rec_nand / nand_scale,
+        #     color=C_DARK, edgecolor="black", linewidth=0.7, hatch="////",
+        #     zorder=3,
+        # )
+        ax.text(rec_qps / qps_scale + 0.04, y_qps_rec, "33.5", va="center", fontsize=13)
+        ax.text(page_qps / qps_scale + 0.04, y_qps_page, "9.3", va="center", fontsize=13)
+        ax.text(rec_nand / nand_scale + 0.04, y_nand_rec, "9.9k", va="center", fontsize=13)
+        ax.text(1.04, y_nand_page, "36.5k", va="center", fontsize=13)
+        ax.set_yticks([(y_qps_rec + y_qps_page) / 2, (y_nand_rec + y_nand_page) / 2])
+        ax.set_yticklabels(["QPS", "NAND"])
+        ax.set_xlim(0, 1.38)
+        ax.set_xticks([])
+        ax.set_ylim(0.0, 3.55)
         ax.legend(
-            h1 + h2,
-            l1 + l2,
-            loc="upper center",
-            bbox_to_anchor=(0.5, 1.01),
-            ncol=2,
+            handles=[
+                Patch(facecolor=C_LIGHT, edgecolor="black", linewidth=0.6, label="Fine-grained"),
+                Patch(facecolor=C_DARK, edgecolor="black", linewidth=0.6, label="Coarse (16 KB)"),
+            ],
+            loc="upper left",
             frameon=False,
-            handlelength=1.2,
+            ncol=2,
+            bbox_to_anchor=(-0.24, 1.15),
+            handlelength=1.1,
+            borderaxespad=0.1,
+            fontsize=13,
         )
         style_ax(ax)
-        ax2.spines["top"].set_visible(False)
-        ax2.tick_params(direction="out", length=3)
+        ax.spines["bottom"].set_visible(False)
+        # Line stops just under the NAND bars; whitespace below is not stroked.
+        ax.spines["left"].set_bounds(0.40, 3.32)
         admission_out = OUT / "mot-pathology-admission.pdf"
-        fig.savefig(
-            admission_out,
-            format="pdf",
-            metadata={"Creator": "matplotlib vector"},
-        )
+        fig.savefig(admission_out, **save)
         plt.close(fig)
 
-        # (b) Demand vs. increasingly broad synchronous prefetch — F5.
-        fig, ax = plt.subplots(figsize=figsize, layout="constrained")
-        names = ["Demand", "Top-1", "Top-2", "Top-8"]
-        qps = np.array([25.9, 21.0, 15.2, 5.0])
-        precision = ["No prefetch", "82%", "68%", "29%"]
+        fig, ax = plt.subplots(figsize=(6.4*0.6, 4.8*0.5))
         x = np.arange(len(names))
+        colors = [C_LIGHT, "#b5b5b5", "#969696", C_DARK]
         bars = ax.bar(
-            x,
-            qps,
-            width=0.62,
-            color=[C_LIGHT, "#b5b5b5", "#969696", C_DARK],
-            edgecolor="black",
-            linewidth=0.8,
-            zorder=3,
+            x, qps, width=0.62, color=colors, edgecolor="black", linewidth=0.7, zorder=3,
         )
-        ax.set_xticks(x)
-        ax.set_xticklabels(names)
-        ax.set_ylabel("Throughput (QPS)")
-        ax.set_ylim(0, 35)
-        ax.set_title("(b) Wider prefetch fetches wrong pages")
-        for bar, value, prec in zip(bars, qps, precision):
+        for bar, val in zip(bars, qps):
             ax.text(
                 bar.get_x() + bar.get_width() / 2,
-                value + 0.7,
-                f"{value:.1f}\n{prec}",
+                val + 0.6,
+                f"{val:.1f}",
                 ha="center",
                 va="bottom",
+                fontsize=13,
             )
-        ax.set_xlabel("Prefetch coverage increases $\\longrightarrow$")
+        ax.set_xticks(x)
+        ax.set_xticklabels(
+            [n if p == "" else f"{n}\n{p}" for n, p in zip(names, prec)]
+        )
+        ax.set_ylabel("QPS")
+        ax.set_ylim(0, 38)
+        ax.set_yticks([0, 10, 20, 30])
+        # Spine continues a little past 30; it does not run to the axes top.
+        ax.spines["left"].set_bounds(0, 33)
+        # ax.set_title("(b) Semantic fetch amplification", loc="left", pad=3)
         style_ax(ax)
         prefetch_out = OUT / "mot-pathology-prefetch.pdf"
-        fig.savefig(
-            prefetch_out,
-            format="pdf",
-            metadata={"Creator": "matplotlib vector"},
-        )
+        fig.savefig(prefetch_out, **save)
         plt.close(fig)
 
     print("wrote", admission_out)

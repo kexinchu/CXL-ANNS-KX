@@ -1,0 +1,5 @@
+kernel,setting,calibration_recall,test_recall,status
+CXL-ANNS-IND-SW / NSG,L=200,0.95375,0.95032,20 mechanism timing runs accepted
+Vamana/PQ,L=200,0.9517,,Offline quality only
+Native PipeANN,L=400,0.9435,,Offline quality only
+HNSW-PQ,Six feasible settings; no serving selection,,,Offline quality only; retain resource-accounting limitation

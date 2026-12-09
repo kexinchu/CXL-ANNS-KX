@@ -1,0 +1,90 @@
+{
+  "figs/fig_background_query.tex": {
+    "sha256": "545ecbb4938f324771eb5d878750526c7c099e0587f4167dfd07f20eeff58b51",
+    "bytes": 4576
+  },
+  "figs/fig_design_system.tex": {
+    "sha256": "703a37e8dae423944a2b7c4176197ddea8cda412a369cff5c717b9df2d94f8f6",
+    "bytes": 7864
+  },
+  "figs/fig_intro_position.tex": {
+    "sha256": "c23a41a8838aa496ed8a541367318dc32d31b3b1859b23ea0c39f62063cdff52",
+    "bytes": 3077
+  },
+  "macros.tex": {
+    "sha256": "dce29d93aaa4cd4ba1dc7dd918006848cf9efa967d6fcd767cc203aa6a53f81c",
+    "bytes": 77
+  },
+  "main.tex": {
+    "sha256": "b127a91fa0e8178f91cbd8496343d214bdb417d4c47f3d8c0f9b5f30dfa85f18",
+    "bytes": 2834
+  },
+  "sections/appendix.tex": {
+    "sha256": "0010c8915aa2b8813513bf8d746ab85b0fd7fbc547a2f7b23dbbf5db9dba892d",
+    "bytes": 2521
+  },
+  "sections/background.tex": {
+    "sha256": "87c163e2f19289937aee56f446ab66ccaaa504f858c03ae8b3d9bfb3519181f0",
+    "bytes": 3756
+  },
+  "sections/conclusion.tex": {
+    "sha256": "652c75aa4e06c6bca7f9efc7321031513e53907660bbb3649c30b291a80e2463",
+    "bytes": 921
+  },
+  "sections/cpu_cxl.tex": {
+    "sha256": "32bee1721241f1a90bd9d91f85c2c787bfb24e263d3266f9795ed8e70e92df02",
+    "bytes": 2323
+  },
+  "sections/cpu_cxl_latency.tex": {
+    "sha256": "492510c4d60f352b06d1b5787553ea71fb42049f6247eef97cdc3b1ac014c36a",
+    "bytes": 826
+  },
+  "sections/cpu_cxl_methods.tex": {
+    "sha256": "c609d6d93ab0c1b3371d2156fa75191b9f96950b392e2cd12e803c857d8d6e96",
+    "bytes": 4749
+  },
+  "sections/design.tex": {
+    "sha256": "9ba8040d224e7fd050d02be9c536cb883c2f8867dbefb41607ba1769916d19c7",
+    "bytes": 18792
+  },
+  "sections/discussion.tex": {
+    "sha256": "52647d0af4e4f781cb9dfa195aa8de12b696a64f6ac80d632f8e1381d9914eb9",
+    "bytes": 2298
+  },
+  "sections/eval.tex": {
+    "sha256": "ddfadb8a6f88e240c0cf55b20dad417b2830058965a03803f4a2cac819ce6db6",
+    "bytes": 21482
+  },
+  "sections/fig_bubbles.tex": {
+    "sha256": "e52c8dabdc1693e402fbfc072ce94e224ade0bb937a7a6ce1fb9a246429c2cb1",
+    "bytes": 3665
+  },
+  "sections/fig_design_cont.tex": {
+    "sha256": "94e4cf5fdcfe849444a46c8daef15ead71cccc2fc17dd67bed0c152d3317d1b3",
+    "bytes": 2037
+  },
+  "sections/fig_design_wise.tex": {
+    "sha256": "89011a3257ce15a8c4201acc73e2c9418d8d7f999cd376ab120acc7e788a348a",
+    "bytes": 1792
+  },
+  "sections/fig_mot_bubbles.tex": {
+    "sha256": "8dfe20666a53da562bd054344a353079bc16cba7318b1d82607bade837fe01a7",
+    "bytes": 1907
+  },
+  "sections/impl.tex": {
+    "sha256": "25ab91441d12a81871a1f4c6bf58619229402355aadda8e443dd94401490e699",
+    "bytes": 1932
+  },
+  "sections/intro.tex": {
+    "sha256": "76696cb1b1e9155c3b230a202f781430971a4ccaac6acff4c2119206e1188787",
+    "bytes": 4993
+  },
+  "sections/motivation.tex": {
+    "sha256": "3bcad29fd14f517a7bb454e42294fe3494366356054a96f244f158786913038a",
+    "bytes": 9239
+  },
+  "sections/related.tex": {
+    "sha256": "ef364a94c65ba79dad679a91d06990bcacd4030a83a61a15d536ca0ca40e4c9a",
+    "bytes": 3160
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "evaluation": {
+    "source_basename": "current-six-figures.csv",
+    "sha256": "aae1726b74e1b606273998c51397478f372a4ecbd9d261b02c277ddc9016af61",
+    "method": "Projected columns only; q4_hide and q4_cold_warm excluded from main figures. Run IDs retain links to the raw records. No measurements modified.",
+    "backend": "vmem_sw for internal systems; separate block-I/O PipeANN"
+  },
+  "motivation": {
+    "source_basename": "motivation.csv",
+    "sha256": "d68ada263404486f033b0fd074b79fae68b979c642d15b2821e95dbb22469485",
+    "method": "C1 and C2 rows only; software backend; C2 is page-fetch replay."
+  },
+  "usenix_style": {
+    "url": "https://files.usenix.org/s3fs-public/usenix2019_v3.sty",
+    "sha256": "4ed9aa9d0c5daec54ce3b4188a4bf6d3bef3462c79ff65551d567511d3c45ff6"
+  }
+}

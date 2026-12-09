@@ -1,0 +1,18 @@
+% Generated from the same selected rows as Table tab:cpu-cxl.
+\begin{table*}[t]
+  \caption{Latency at the operating points in Table~\ref{tab:cpu-cxl}. Each value is the median across five runs; P99 is computed within each run. Latencies exclude client queueing.}
+  \label{tab:cpu-cxl-latency}
+  \small
+  \begin{tabular}{@{}llrrrrr@{}}
+    \toprule
+    Corpus & Vector tier & $T$ & Recall@10 & QPS & Mean (ms) & P99 (ms) \\
+    \midrule
+    SIFT1M & DRAM & 1 & 0.9829 & 4,399 & 0.227 & 0.289 \\
+    SIFT1M & CXL & 1 & 0.9829 & 2,832 & 0.353 & 0.451 \\
+    SIFT1M & DRAM & 8 & 0.9829 & 19,484 & 0.410 & 0.537 \\
+    SIFT1M & CXL & 8 & 0.9829 & 13,049 & 0.612 & 0.802 \\
+    T2I-10M & CXL & 1 & 0.9360 & 597 & 1.676 & 2.641 \\
+    T2I-10M & CXL & 8 & 0.9360 & 2,899 & 2.758 & 4.374 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}

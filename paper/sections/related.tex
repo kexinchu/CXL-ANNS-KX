@@ -1,46 +1,16 @@
-% =============================================================================
-% §7 Related Work  — Target: 0.7 page + Table 5.
-% 4.5/5 bar: 4 sentences per neighbor (where data lives, slow path, delay
-% scale, one-line difference). No "they also do ANNS."
-% 填写: 把 Anonymous bib 换成正式引用；不要扩大 “first” 范围。
-% =============================================================================
 \section{Related Work}
 \label{sec:related}
 
-Table~\ref{tab:related} is the comparison we want a reviewer to use.
-Prose below only records the one-line difference; it does not repeat the background.
+\paragraph{SSD-based ANNS.}
+DiskANN pairs an SSD-resident index with compact in-memory structures, SPANN selects SSD vector groups via an in-memory index, and Starling reorganizes graph layout for higher page utilization~\cite{diskann,spann,starling}. PipeANN pipelines asynchronous block reads during traversal~\cite{pipeann}, while FlowANN overlaps CPU edge fetches with GPU work~\cite{flowann}. FusionANNS combines CPU/GPU filtering, reranking, and I/O deduplication, and SmartANNS uses CPU--SmartSSD hierarchical search~\cite{fusionanns,smartanns}. Mutable and filtered indexes add update and predicate support~\cite{freshdiskann,spfresh,odinann,filtereddiskann}; we evaluate a static, unfiltered graph. \sys{} instead schedules vector-page fetches after traversal fixes the final candidates.
 
-\begin{table}[t]
-  \caption{Closest systems and their defining distinction.}
-  \label{tab:related}
-  \scriptsize
-  \setlength{\tabcolsep}{2.5pt}
-  \begin{tabular}{@{}p{0.25\columnwidth}p{0.25\columnwidth}p{0.43\columnwidth}@{}}
-    \toprule
-    System & Slow tier & Primary distinction \\
-    \midrule
-    DiskANN / PipeANN & block SSD & PQ navigation + async block I/O \\
-    Second-Tier / FaTRQ & far memory & coarse/fine far reads \\
-    CXL-ANNS / Cosmos & CXL DRAM / PNM & memory latency or compute offload \\
-    CXL-SSD hardware & NAND + window & generic memory-semantic access \\
-    \textbf{\sys{}} & \textbf{CXL-SSD} & \textbf{committed pages + cross-query overlap} \\
-    \bottomrule
-  \end{tabular}
-\end{table}
+\paragraph{CXL and heterogeneous-memory ANNS.}
+\looseness=-1
+HM-ANN spans heterogeneous memory tiers~\cite{hm-ann}. CXL-ANNS caches hot graph nodes, predicts next-iteration graph state, and offloads distance computation to CXL endpoints~\cite{cxlanns}; Cosmos offloads traversal as well~\cite{cosmos}; and Clone combines rank-level processing, micro-batching, and adjacency-aware placement for RAG~\cite{clone}. Whereas these systems move computation toward data, \sys{} runs host CPU search over a passive CXL expander and serves full-precision vectors from Flash through a bounded device DRAM cache. Other systems save host memory via tiered or residual representations~\cite{secondtier,fatrq}, CXL-aware vector-database execution (Bauhaus)~\cite{bauhaus}, or multi-tier progressive precision with RDMA batching and decoupled reranking (DistVS)~\cite{distvs}. \sys{} instead keeps full-precision reranking and derives exact vector-page dependencies from the committed candidate set rather than predicting them.
 
-\paragraph{Block-SSD ANNS}
-DiskANN, FreshDiskANN, and PipeANN optimize PQ navigation and I/O overlap on block devices~\cite{diskann,freshdiskann,pipeann}; SPANN and Starling explore hybrid or disk-resident layouts~\cite{spann,starling}.
-SPFresh, Filtered-DiskANN, and Milvus extend this space to updates, filters, and serving~\cite{spfresh,filtereddiskann,milvus}.
-Unlike an I/O scheduler, \sys{} manages a memory-semantic window and the committed vector pages required before exact reranking.
+\paragraph{Far-memory runtimes and Flash-backed memory.}
+Remote-memory runtimes manage paging, data movement, and isolation~\cite{infiniswap,aifm,canvas}, while Leap prefetches from address streams~\cite{leap}. CXL tiering relies on OS or hardware hotness signals~\cite{tpp,nomad,neomem,memtierscxl,pond,m5}. Flash-backed CXL designs provide memory-semantic access and device caching~\cite{cxlssd,skybyte,fromblocktobyte,hellobytes,cmmh,cacheinhand}, and ByteFS coordinates host--device caching via a file-system interface~\cite{bytefs}. \sys{} builds on this substrate but obtains exact reranking page dependencies from candidate commitment rather than inferring them from page faults or hotness.
 
-\paragraph{CXL-DRAM and near-memory ANNS}
-CXL-ANNS, Cosmos, and second-tier/residual designs assume a DRAM- or NVM-priced far tier~\cite{cxlanns,cosmos,secondtier,fatrq,hm-ann}; CXL-aware vector-database restructuring makes the same memory-class assumption~\cite{bauhaus}.
-Their $\sim$100\,ns policies do not address tens-of-microseconds NAND behind a polluted window (F3), and \sys{} does not require near-memory compute.
-
-\paragraph{Far-memory runtimes and CXL tiering}
-Remote paging and application-integrated runtimes manage far capacity through paging, isolation, and prefetch~\cite{infiniswap,canvas,aifm,leap,rethinkingruntimes}; CXL tiering places hot pages across DRAM-class tiers~\cite{tpp,nomad,neomem,memtierscxl,canfarmemory,pond}.
-Those policies react to generic locality; \sys{} uses PQ commitment to identify reranking's full-precision payload.
-
-\paragraph{CXL-SSD hardware and generic software}
-DirectCXL and memory pooling establish CXL expansion~\cite{directcxl,memorypooling}; CXL-enabled SSD, SkyByte, From-Block-to-Byte, and CMM-H study flash-backed memory~\cite{cxlssd,skybyte,fromblocktobyte,cmmh}.
-They do not jointly manage graph-ANNS residency, committed-vector materialization, and cross-query overlap.
+\paragraph{Scheduling across queries.}
+\looseness=-1
+PipeANN sustains SSD parallelism across independent queries~\cite{pipeann}, while Orca avoids synchronization barriers across execution stages~\cite{orca}. \sys{} instead applies \emph{Continuous Batching} to fetch batches across independent queries.

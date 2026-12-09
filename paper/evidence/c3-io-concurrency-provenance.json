@@ -1,0 +1,38 @@
+{
+  "campaign": "c3_io_concurrency",
+  "run_stamp": "20260907_215508",
+  "source_root": "results/motivation/c3_io_concurrency/raw/20260907_215508",
+  "figure": "paper/figs/mot-c3-io-concurrency.pdf",
+  "figure_script": "tools/plot_c3_io_concurrency.py",
+  "setup": {
+    "dataset": "t2i10m",
+    "index": "Vamana PQ-64, beam 400",
+    "queries": 500,
+    "host_window_mib": 512,
+    "concurrency_sweep_T": [1, 2, 4, 8, 16],
+    "repeats_per_point": 1,
+    "qdsat_reference": "fio 4 KiB randread, io_uring, qd=128, 8 jobs, 20 s, same NVMe device"
+  },
+  "headline": {
+    "qps": {"T1": 81.79, "T2": 157.3, "T4": 252.71, "T8": 336.2, "T16": 288.39},
+    "qd_eff": {"T1": 0.983, "T2": 1.812, "T4": 2.845, "T8": 3.788, "T16": 3.349},
+    "qd_sat": 974.45,
+    "recall_at_10": 0.92,
+    "mean_miss_pages_per_query": 348.644
+  },
+  "sha256": {
+    "T1.io.csv": "0be9038ccbfb869b8bd1ec753d4077fbaeed86812fa306000733c691be7d18f4",
+    "T2.io.csv": "df08f40fc6032f25dd47da4c0808ba13b7b776ebedb57338940634302efc634f",
+    "T4.io.csv": "334a246a229f615d8d77450269af92e52fc05aee8eb625daf941f8c23f0fc661",
+    "T8.io.csv": "14a236c2e63e1e8111df170618dfb9745d0f54c42877e882393a90f0bf23b98d",
+    "T16.io.csv": "a4310a45d71ee20de7a6d0f622e064d609882cce470ce8d153ace75019fdc9df",
+    "summary.jsonl": "0340dfe5ffd2e0659f92ffdff36df92b539e346ee6928214033fc84071d13f0a",
+    "README.md": "66e18d3f904be120015460e33290fe6a2fb7b2a5c5cdb222600f6f4d74556d2b"
+  },
+  "scoping_warnings": [
+    "QD_eff is device aqu-sz (outstanding NVMe reads), not NAND-channel occupancy; the host window absorbs most page fills, so NVMe QD stays single-digit.",
+    "Single run per concurrency point; not the five-repeat median protocol of the C1/C2 measurements.",
+    "512 MiB window, T2I-only, beam 400 differ from the C1/C2 measurement setup; do not reuse its per-query miss counts in the C1 microbenchmark context.",
+    "This sidecar records provenance for Section 3 use; motivation-audit.json (machine-generated) does not yet cover this campaign."
+  ]
+}

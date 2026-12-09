@@ -1,85 +1,34 @@
-% =============================================================================
-% FlashANNS --- ASPLOS 2027 September cycle (deadline 2026-09-09 AoE)
-%
-% REQUIRED class options (ASPLOS 2027 CFP):
-%   sigplan, anonymous, review, nonacm
-% Forbidden: \vspace squeezing, 9pt body, unnumbered pages.
-% Limit: 11 pages of body+figures+tables; refs / appendix / AI ack free.
-% Rapid Review: first TWO pages only. Keep §1 self-contained.
-%
-% 4.5/5 score bar this skeleton is written to:
-%   Novelty     --- scoped "first graph-ANNS runtime on SSD-backed CXL VA"
-%   Fit         --- OS residency + memory/storage hierarchy (two pillars)
-%   Completeness--- Route A: opportunity + D1--D5 + DiskANN bakeoff + ablation
-%   Honesty     --- proxy device, no 160 GB/s, Shared FAM is a model
-%   Empirics    --- iso-recall, named cons, SIGPLAN-style disclosure (§5)
-%   Presentation--- one claim per figure; money plot first in Eval
-% =============================================================================
-\documentclass[sigplan,anonymous,review,nonacm]{acmart}
-
-\settopmatter{printfolios=true, printccs=true, printacmref=false}
-
-\usepackage{booktabs}
-\usepackage{graphicx}
+% Anonymous OSDI 2027 research-track candidate.
+% Official USENIX style; 12 body pages including all figures and tables.
+\documentclass[letterpaper,twocolumn,10pt]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,graphicx,placeins}
+\usepackage{algorithm,algpseudocode}
 \usepackage{tikz}
-\usepackage{placeins}
-\usetikzlibrary{patterns}
-
+\usetikzlibrary{patterns,arrows.meta}
+\usepackage{usenix2019_v3}
+\usepackage[caption=false]{subfig}
+\makeatletter
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}%
+  {1.0ex \@plus 0.5ex \@minus 0.2ex}{-1em}%
+  {\normalfont\normalsize\bfseries}}
+\makeatother
+\providecommand{\Description}[1]{}
 \input{macros}
-
-%% Clickable citations (ASPLOS CFP asks for this).
-\hypersetup{colorlinks=true, citecolor=black, linkcolor=black, urlcolor=black}
-
+\hypersetup{colorlinks=true,citecolor=black,linkcolor=black,urlcolor=black,
+  pdfauthor={},pdftitle={CommitANN: Graph ANNS over Flash-Backed CXL Memory}}
+\pagestyle{plain}
+\date{}
+\title{\Large\bf CommitANN: Graph ANNS over Flash-Backed CXL Memory}
+\author{Anonymous submission}
 \begin{document}
-
-\title{FlashANNS: Hiding NAND from Graph Search on Flash-Backed CXL Memory}
+\maketitle
 
 \begin{abstract}
-Billion-scale graph ANNS needs a flash-priced corpus and a hot path a query host can score from.
-Block-SSD systems such as DiskANN hide NAND behind asynchronous I/O and PQ navigation, but remain a per-host block serving unit.
-Full-in-memory CXL-DRAM systems such as CXL-ANNS and Cosmos remove the flash miss entirely and price the cold tail at DRAM.
-Flash-backed CXL memory is the third point: full-precision vectors remain on Flash, a 4\,GiB CXL-DRAM page cache exposes memory-semantic access, and host DRAM keeps the adjacency graph, compact PQ codes, and a smaller scoring window.
-A unified VA does not make search usable.
-The runtime question is what must be hidden so that graph walk does not wait on NAND.
+Large vector collections in graph-based approximate nearest neighbor search (ANNS) outgrow Host DRAM. Existing systems either manage explicit block I/O on SSDs or hold the full corpus in expensive Compute Express Link (CXL) DRAM. Flash-backed CXL memory instead lets ANNS store full-precision vectors in Flash behind a memory interface, but misses in its bounded DRAM cache still trigger Flash reads. When traversal selects candidates in Host DRAM, scheduling the Flash reads for reranking poses a core tradeoff: demand fetching stalls computation, early fetching can transfer unused pages, and waiting for the final candidates leaves a single query with too few outstanding reads to keep the device busy.
 
-We present \sys{}, a graph-ANNS runtime that splits that contract.
-\emph{Score hide} permits a host-cache or CXL-DRAM-cache hit, but no scoring access may trigger or wait for a Flash fill.
-\emph{Query hide}---the timed path also does not wait for a fill---is a stronger contract, not a result we claim.
-Host-side PQ navigation first commits a bounded rerank set; wise prefetching then fetches only its missing full-precision vector pages, using co-use-aware placement and dense page requests to increase useful bytes per read.
-Continuous batching overlaps one query's committed-page materialization with navigation or reranking from other queries, sustaining bounded Flash parallelism without changing per-query search semantics.
-The evaluation separates host-cache hits, CXL-DRAM hits, and Flash fills at iso-recall; compares the three-tier path with demand access and block-SSD search across three datasets; and isolates both design mechanisms.
-A same-machine PipeANN block path provides a named block-I/O comparison at matched recall.
-We evaluate a dual-NVMe Flash backing through the software memory-semantic manager \texttt{vmem\_sw}; we do not equate that manager with a product CXL.mem SSD or claim $160$\,GB/s, and we treat multi-host one-copy as an unevaluated Shared-FAM deployment model.
+We present \sys{}, a graph-ANNS runtime that manages this tradeoff by coordinating page fetching and execution around final candidates. \sys{} deduplicates required pages, reuses buffered or in-flight data, and admits reranking only once those pages reach Host DRAM. Independent queries run during fetch waits, while co-accessed vector placement and coalescing shape remaining reads. On an FPGA-emulated CXL device over NVMe SSDs across three 10M-vector datasets, \sys{} delivers $1.83$--$2.45\times$ the throughput of demand fetching at matched recall and equal search threads, using more active-query slots and copy workers. Against PipeANN, a block-I/O baseline, it reaches $2.0\times$ the throughput on T2I-10M near Recall@10 = 0.92.
 \end{abstract}
-
-\begin{CCSXML}
-<ccs2012>
- <concept>
-  <concept_id>10010520.10010521.10010537</concept_id>
-  <concept_desc>Computer systems organization~Secondary storage organization</concept_desc>
-  <concept_significance>500</concept_significance>
- </concept>
- <concept>
-  <concept_id>10002951.10002952.10003190.10003192</concept_id>
-  <concept_desc>Information systems~Nearest-neighbor search</concept_desc>
-  <concept_significance>500</concept_significance>
- </concept>
- <concept>
-  <concept_id>10011007.10010940.10010971</concept_id>
-  <concept_desc>Software and its engineering~Memory management</concept_desc>
-  <concept_significance>300</concept_significance>
- </concept>
-</ccs2012>
-\end{CCSXML}
-
-\ccsdesc[500]{Computer systems organization~Secondary storage organization}
-\ccsdesc[500]{Information systems~Nearest-neighbor search}
-\ccsdesc[300]{Software and its engineering~Memory management}
-
-\keywords{CXL, CXL-SSD, approximate nearest neighbor search, graph ANNS,
-  memory-semantic flash, residency, prefetch, continuous batching}
-
-\maketitle
 
 \input{sections/intro}
 \input{sections/background}
@@ -91,7 +40,10 @@ We evaluate a dual-NVMe Flash backing through the software memory-semantic manag
 \input{sections/discussion}
 \input{sections/conclusion}
 
-\bibliographystyle{ACM-Reference-Format}
+\begingroup
+\raggedright
+\bibliographystyle{plain}
 \bibliography{refs}
+\endgroup
 
 \end{document}

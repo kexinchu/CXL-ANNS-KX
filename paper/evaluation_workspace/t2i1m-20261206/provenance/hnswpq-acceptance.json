@@ -1,0 +1,55 @@
+{
+  "complete": true,
+  "feasible_quality_settings": [
+    {
+      "ef_search": 512,
+      "r": 400
+    },
+    {
+      "ef_search": 1024,
+      "r": 400
+    },
+    {
+      "ef_search": 2048,
+      "r": 400
+    },
+    {
+      "ef_search": 1024,
+      "r": 800
+    },
+    {
+      "ef_search": 2048,
+      "r": 800
+    },
+    {
+      "ef_search": 2048,
+      "r": 1600
+    }
+  ],
+  "performance_result": false,
+  "profile": "hnswpq-1m-quality-v1",
+  "quality_only": true,
+  "quality_target_met": true,
+  "schema": "hnswpq-1m-quality-acceptance-v1",
+  "selected_serving_configuration": null,
+  "service_time_selection_required": true,
+  "supervisor": {
+    "bytes": 1787,
+    "ctime_ns": 1796525325010714432,
+    "device": 66310,
+    "inode": 19412100,
+    "mtime_ns": 1796525325010714432,
+    "path": "/root/flashanns-t2i1m-20261205-r1/quality/hnswpq-calibration-v1/supervisor.json",
+    "sha256": "fe9701139165c7c048f4ed6b0b5d5d2ea810709812f5e69dd86beb1a2895743f"
+  },
+  "test_qualified": false,
+  "worker": {
+    "bytes": 1156044,
+    "ctime_ns": 1796525324971855665,
+    "device": 66310,
+    "inode": 19412099,
+    "mtime_ns": 1796525324971855665,
+    "path": "/root/flashanns-t2i1m-20261205-r1/quality/hnswpq-calibration-v1/worker.json",
+    "sha256": "fec4de5dc08186cf5a714d6a293e12afd81751aba72b4e6795d13c2c0a9b91b8"
+  }
+}

@@ -1,0 +1,134 @@
+{
+  "source_root": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign",
+  "files": [
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/analysis/f3a-figure-v2/paired-points.csv",
+      "bundle": "data/cxlanns-paired.csv",
+      "sha256": "9de1a558402cb241e026d0bd99ce46f4b0f71885190768fc3e83300412d424d1",
+      "bytes": 2051
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/analysis/vamana-calibration-v2/points.csv",
+      "bundle": "data/vamana-calibration.csv",
+      "sha256": "9c1e9f2da32bbaae283c5e9711167b530a4551fd82bb17859e9de4ec7070bdc2",
+      "bytes": 738
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/analysis/vamana-calibration-v2/provenance.json",
+      "bundle": "provenance/vamana-source.json",
+      "sha256": "dfa2ab76b637ab96980af6f3133c6353a3151b264dbed6c007a62211ea67111a",
+      "bytes": 570
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/analysis/hnswpq-calibration-v1/points.csv",
+      "bundle": "data/hnswpq-calibration.csv",
+      "sha256": "02163702069737bfa83eb676f4c69f53c93dda6314309d3665a357786ad8559c",
+      "bytes": 879
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/analysis/hnswpq-calibration-v1/provenance.json",
+      "bundle": "provenance/hnswpq-source.json",
+      "sha256": "54576a68880e4a7eeec501b53c960025b00fc1d1300f2f59ed79ff7e107d0f4b",
+      "bytes": 1650
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/analysis/pipeann-calibration-a1-v1/points.csv",
+      "bundle": "data/pipeann-calibration.csv",
+      "sha256": "e2e6ec8526a428ad75ad2e253ec6f18265c9b0754dfad298a8559e1ae2b6fe9d",
+      "bytes": 1181
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/analysis/pipeann-calibration-a1-v1/provenance.json",
+      "bundle": "provenance/pipeann-source.json",
+      "sha256": "55c68a09b520f8bd9e48fff03aadfbe69d09b93081768a358a5ac532272f5207",
+      "bytes": 1485
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/analysis/f3a-figure-v2/provenance.json",
+      "bundle": "provenance/cxlanns-source.json",
+      "sha256": "01cd637acac94e1e0ebc70825b329ed1f41075d4dc8561911a96d1a37f0fe252",
+      "bytes": 15602
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/evidence/f3a-post-vm-v2/f3a-aggregate-v2/runs.csv",
+      "bundle": "data/cxlanns-runs.csv",
+      "sha256": "462cc817e87ca3dc145e0cf409dbe1f0cc4a4f90d5bac44ae385453010775e13",
+      "bytes": 2655
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/evidence/f3a-post-vm-v2/f3a-aggregate-v2/summary.json",
+      "bundle": "provenance/cxlanns-aggregate.json",
+      "sha256": "6cb74090b0b9ae35b929a9bf42399fa1973c69fee99ffc83b1fe7a46c0f103b9",
+      "bytes": 179827
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/available-experiments-status.md",
+      "bundle": "source-notes/available-experiments-status.md",
+      "sha256": "8defd7086f2b613f229ed1a16d45a4e2e2862ffad5412e230a07fa494e38a7a4",
+      "bytes": 4940
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/f3a-results-v2.md",
+      "bundle": "source-notes/f3a-results-v2.md",
+      "sha256": "f8030220921ab8891b6a45ad2f4be5d4a43241b1f72d457263c33ed355c628b4",
+      "bytes": 2415
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/vamana-quality-v2.md",
+      "bundle": "source-notes/vamana-quality-v2.md",
+      "sha256": "d6860bf773db12a3b28f2d0f8cce940ac8df32054e00b2f597f3c2099a06892b",
+      "bytes": 2340
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/hnswpq-quality-v1.md",
+      "bundle": "source-notes/hnswpq-quality-v1.md",
+      "sha256": "eeb06a74ade4b5f3a79727837699994d0ff5ec068789c9e0dd95211daddac6ab",
+      "bytes": 2823
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/hnswpq-accounting-followup.md",
+      "bundle": "source-notes/hnswpq-accounting-followup.md",
+      "sha256": "eea36c03a1fe9a0afbd2d828d54006bd1b51d105288638ff27c1fd52637231a7",
+      "bytes": 2776
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/pipeann-quality-a1-v1.md",
+      "bundle": "source-notes/pipeann-quality-a1-v1.md",
+      "sha256": "40d1df80e77648316348597b65018eaf0e164c62d7f350676e1b2bd8b488576e",
+      "bytes": 2959
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/f1-physical-admission-followup.md",
+      "bundle": "source-notes/f1-physical-admission-followup.md",
+      "sha256": "0143f8b3a25386dec8aee237fc08f067ebd1a4af5aa2d2127aa1f52f3615035b",
+      "bytes": 3311
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/campaign.json",
+      "bundle": "provenance/campaign.json",
+      "sha256": "01462547fcb384ea37ce5975d082f6af4ce0380c4a655010b1c7fb910276d55a",
+      "bytes": 16948
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/evidence/f1-target-v2/revalidation-v2/frozen-contract.json",
+      "bundle": "provenance/vamana-accepted-contract.json",
+      "sha256": "2f694e78cd5563e3ff3f9d78690d6881f88ae244538a9569133e5d94f2999438",
+      "bytes": 512238
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/evidence/hnswpq-target-v1/attempt-v1/acceptance.json",
+      "bundle": "provenance/hnswpq-acceptance.json",
+      "sha256": "03034c1022ec44dc56eb8a278e6cb8ec0f529d55066e757eb4a92cd83309fc0d",
+      "bytes": 1326
+    },
+    {
+      "source": "/root/chukexin/CXL-ANNS-KX/.worktrees/eval-t2i-20261204/experiments/t2i_1m_campaign/evidence/pipeann-target-a1-v1/attempt-a1-v1/acceptance.json",
+      "bundle": "provenance/pipeann-acceptance.json",
+      "sha256": "39ae0b3fca6136e0ee8bb7cadfaa0fea3d0c78a183e288e49380fe5961d674fb",
+      "bytes": 1149
+    }
+  ],
+  "f3_run_receipt_hashes_checked": 40,
+  "manuscript_sources_modified": false,
+  "new_experiments_launched": false
+}

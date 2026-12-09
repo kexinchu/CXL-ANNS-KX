@@ -1,0 +1,36 @@
+{
+  "schema": "hnswpq-1m-calibration-aggregate-v1",
+  "utc": "2026-12-06T02:51:23.500573+00:00",
+  "source_run": "experiments/t2i_1m_campaign/evidence/hnswpq-target-v1/attempt-v1",
+  "raw_output_copy_audit": "experiments/t2i_1m_campaign/evidence/hnswpq-target-v1/copy-and-status-audit.json",
+  "quality_only": true,
+  "heldout_test_qualified": false,
+  "performance_result": false,
+  "selected_serving_configuration": null,
+  "parent_recomputed_all_top10_membership": true,
+  "independent_candidate_fp32_scores_checked": 10200000,
+  "accepted_points": 11,
+  "recall_target_passing_points": 6,
+  "source_files": [
+    {
+      "path": "experiments/t2i_1m_campaign/evidence/hnswpq-target-v1/attempt-v1/acceptance.json",
+      "sha256": "03034c1022ec44dc56eb8a278e6cb8ec0f529d55066e757eb4a92cd83309fc0d"
+    },
+    {
+      "path": "experiments/t2i_1m_campaign/evidence/hnswpq-target-v1/attempt-v1/worker.json",
+      "sha256": "fec4de5dc08186cf5a714d6a293e12afd81751aba72b4e6795d13c2c0a9b91b8"
+    },
+    {
+      "path": "experiments/t2i_1m_campaign/evidence/hnswpq-target-v1/attempt-v1/supervisor.json",
+      "sha256": "fe9701139165c7c048f4ed6b0b5d5d2ea810709812f5e69dd86beb1a2895743f"
+    },
+    {
+      "path": "experiments/t2i_1m_campaign/evidence/hnswpq-target-v1/attempt-v1/validation.json",
+      "sha256": "fdf2a1745452d2ed942f54a80e90e64df5460ef062e1614c218ce2f91b07c60e"
+    }
+  ],
+  "points_csv_sha256": "02163702069737bfa83eb676f4c69f53c93dda6314309d3665a357786ad8559c",
+  "later_dependency_accounting_audit": "hnswpq-accounting-followup.md",
+  "resource_inventory_exhaustive_coverage": false,
+  "numerical_quality_checks_unchanged": true
+}

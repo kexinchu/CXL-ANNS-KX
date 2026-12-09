@@ -1,0 +1,69 @@
+% Stand-alone supplementary material. Section and table numbers refer to the
+% main paper; this file compiles independently (pdflatex supplementary.tex).
+\documentclass[letterpaper,twocolumn,10pt]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,graphicx,placeins}
+\usepackage[caption=false]{subfig}
+\usepackage{usenix2019_v3}
+\input{macros}
+\providecommand{\Description}[1]{}
+\pagestyle{plain}
+\date{}
+
+\begin{document}
+\twocolumn[{%
+  \begin{center}
+    {\Large\bf Supplementary Material}\\[0.4em]
+    CommitANN: Graph ANNS over Flash-Backed CXL Memory\\[0.4em]
+    Anonymous submission
+  \end{center}
+  \vspace{0.8em}
+}]
+
+Section numbers refer to the main paper.
+
+\section{Tail Latency beyond P99 (Section~7 of the main paper)}
+The primary closed-loop runs also contain rare delays that P99 does not capture. Table~\ref{tab:eval-tail} summarizes their per-query latencies at the internal primary recall points, separately from the open-loop study. The records do not identify the cause of these delays. PipeANN is excluded from this analysis because its runs did not record per-query latencies.
+
+\begin{table}[t]
+  \centering
+  \caption{Tail latency at the internal primary recall points (five cold closed-loop runs of 10,000 queries per row). P99.9 is the median of the five run-level percentiles; the $>$1\,s counts and maxima are ranges across runs, not confidence intervals. Demand denotes Optimized Demand.}
+  \label{tab:eval-tail}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}llrrr@{}}
+    \toprule
+    Dataset & System & \shortstack{P99.9\\(ms)}
+      & \shortstack{Queries\\$>1$\,s} & \shortstack{Maximum\\(s)} \\
+    \midrule
+    T2I & Demand & 126.9 & 0 & 0.13--0.18 \\
+        & \sys{} & 225.8 & 8--9 & 15.31--18.19 \\
+    YFCC & Demand & 15.6 & 0 & 0.03--0.05 \\
+         & \sys{} & 18.5 & 0--1 & 0.03--1.18 \\
+    LAION & Demand & 205.0 & 0 & 0.23--0.25 \\
+          & \sys{} & 272.4 & 8--9 & 21.99--24.91 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Batch Fetching and Copy Parallelism (Section~6.3 of the main paper)}
+Figure~\ref{fig:eval-ablate} plots the comparison summarized in Section~6.3 of the main paper: Post-commit batch against Serialized fetching with one search worker and one active query. The batched variants use 16 copy workers, so the comparison changes submission policy and copy parallelism together while retaining the co-use layout. Post-commit batch leads on throughput and P99 latency on all three datasets.
+
+\begin{figure}[!tb]
+  \centering
+  \includegraphics[width=0.99\columnwidth]{figs/wise-ablation-legend.pdf}
+  \begin{minipage}[t]{0.48\columnwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/wise-ablation-p99.pdf}
+    {(a)~P99 latency}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.48\columnwidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/wise-ablation-throughput.pdf}
+    {(b)~Throughput}
+  \end{minipage}
+  \caption{Page-fetch policies with one search worker and one active query; Serialized allocates one copy worker, the batched variants 16, and all use the co-use layout.} \Description{P99 latency and throughput for Serialized, Post-commit batch, and Coalesced batch.}
+  \label{fig:eval-ablate}
+\end{figure}
+
+\end{document}

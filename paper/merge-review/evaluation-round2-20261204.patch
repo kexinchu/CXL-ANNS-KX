@@ -1,0 +1,549 @@
+--- a/paper/sections/eval.tex
++++ b/paper/sections/eval.tex
+@@ -4,22 +4,25 @@
+ \section{Evaluation}
+ \label{sec:eval}
+ 
+-We first compare end-to-end throughput and latency at each dataset's
+-recall target. We then examine the effects of fetching and scheduling
+-policies, measure how placement and coalescing change I/O, and evaluate
+-performance under different cache capacities and offered loads.
++The design uses known page requirements to separate data movement from
++reranking. We first examine the host state it retains and the search
++performance it provides (Section~\ref{sec:eval-main}). We then evaluate
++batch fetching, request organization, and query scheduling
++(Sections~\ref{sec:eval-ablate}--\ref{sec:eval-schedule}). Finally, we
++examine how offered load and cache capacity affect throughput and tail
++latency (Section~\ref{sec:eval-load}).
+ 
+ \subsection{Experimental Setup}
+ \label{sec:eval-setup}
+ 
+-\paragraph{Platform and datasets.}
++\paragraph{Platform.}
+ The experiments use the single-host platform in Table~\ref{tab:setup}
+ and the software backend described in Section~\ref{sec:impl}.
+-Each corpus contains 10M vectors and uses 10,000 queries.
+-Table~\ref{tab:eval-datasets} lists their dimensions, distance metrics,
+-and recall targets. The internal systems use Vamana graph traversal
+-with PQ-64 codes and full-precision reranking, following the two-stage
+-search structure in DiskANN~\cite{diskann,pq}.
++The internal systems access vector pages through \texttt{vmem\_sw},
++whose software page cache and separate RAM storage region reside in
++Host DRAM. Physical NVMe SSDs back the remaining address space. These
++measurements include software-cache access, copying, and storage I/O;
++they do not use a physical CXL.mem data path.
+ 
+ \begin{table}[t]
+   \caption{Evaluation platform and protocol.}
+@@ -40,6 +43,12 @@
+   \end{tabular}
+ \end{table}
+ 
++\paragraph{Datasets and search.}
++Each corpus in Table~\ref{tab:eval-datasets} contains 10M vectors and
++uses 10,000 queries. The internal systems use Vamana graph traversal
++with PQ-64 codes and full-precision reranking, following the two-stage
++search structure in DiskANN~\cite{diskann,pq}.
++
+ \begin{table}[t]
+   \centering
+   \caption{Datasets and primary recall targets. MIPS denotes maximum
+@@ -72,16 +81,31 @@
+ point for it.
+ 
+ \paragraph{Resource configurations.}
+-$T$ counts search workers. At $T{=}8$, \sys{} has two query slots per
+-worker and 16 shared copy workers, with a fetch-batch budget of
+-$Q_{\max}=8$. Demand and PipeANN each have eight active queries. Demand
+-allocates one copy worker per search thread, but fetches synchronously
+-on its demand path. Thus, the primary comparison fixes search-thread
+-count while allowing different active-query counts and copy resources.
+-The buffer capacities in Table~\ref{tab:setup} describe memory mappings,
+-not measured resident memory. Installed host DRAM and a total host-memory
+-cap were not captured in the run records, so the results do not establish
+-a capacity-normalized comparison.
++$T$ counts search workers. Table~\ref{tab:eval-resources} separates this
++count from active queries and copy workers in the primary comparison.
++\sys{} uses two query slots per worker and a shared copy pool, with a
++fetch-batch budget of $Q_{\max}=8$. Demand allocates one copy worker per
++search worker but performs demand fetches synchronously. Equal $T$
++therefore does not equalize all CPU resources or active-query counts.
++The fetching and scheduling studies state their own resource settings.
++
++\begin{table}[t]
++  \centering
++  \caption{Primary resource configurations. Queries gives the maximum
++    active-query count. Copy counts internal copy workers; PipeANN uses
++    its block-I/O path.}
++  \label{tab:eval-resources}
++  \small
++  \begin{tabular}{@{}lrrr@{}}
++    \toprule
++    System & Search workers & Queries & Copy \\
++    \midrule
++    Optimized Demand & 8 & 8 & 8 \\
++    \sys{} & 8 & 16 & 16 \\
++    PipeANN & 8 & 8 & --- \\
++    \bottomrule
++  \end{tabular}
++\end{table}
+ 
+ \paragraph{Metrics and protocol.}
+ Recall@10 is the fraction of exact top-10 matches returned, averaged over
+@@ -91,20 +115,60 @@
+ Internal variants preserve the committed candidates and have identical
+ recall at the same $L$; PipeANN meets the target independently.
+ We measure throughput in completed queries per second and report mean
+-and P99 query latency. The primary sweep is closed-loop; the separate
++and P99 query latency. The tail analysis additionally reports P99.9,
++maximum latency, and the number of queries exceeding one second.
++The primary sweep is closed-loop; the separate
+ open-loop study also includes queueing in its latency measurement.
+ Each plotted point is the median of five runs, with 95\% confidence
+ intervals. For cold runs, we clear the software page cache and Host DRAM
+ reranking and transfer buffers before timing.
+ 
+ \paragraph{I/O metrics.}
+-Runtime counters record requested logical pages, which may be served
+-by the software cache or RAM region. We measure backing-NVMe read bytes
+-and completed block reads from OS block-device counter differences
+-before and after each run.
++Runtime counters record logical pages requested from the backend, which
++may be served by its cache or RAM region. Backing-NVMe read bytes and
++completed block reads come from OS block-device counter differences
++before and after each run. These device-wide counters may include other
++process activity and do not measure SSD-internal NAND traffic or
++controller commands.
+ 
+ \subsection{End-to-End Performance}
+ \label{sec:eval-main}
++
++\paragraph{Host state.}
++Moving full-precision vectors to the backing store still leaves search
++metadata and execution buffers on the host. Table~\ref{tab:eval-memory}
++accounts for the main objects in the internal configurations. The graph,
++PQ codes, and three ID/slot mapping arrays require 2.04\,GB of array
++payload for 10M vectors. This state grows with the corpus; reranking
++buffers and transfer storage support active queries. The software cache
++and RAM backing also consume host memory in this prototype. Array
++payloads and configured capacities do not form a measured resident-memory
++total. The runs did not enforce a total host-memory budget, so we evaluate
++performance in these configurations without claiming a measured capacity
++advantage.
++
++\begin{table}[t]
++  \centering
++  \caption{Host state for the internal 10M-vector configurations at
++    $T{=}8$. Array payloads are computed from element counts and sizes;
++    the other rows give configured capacities, not resident usage.
++    Transfer buffers and temporary loading state are additional costs.}
++  \label{tab:eval-memory}
++  \small
++  \setlength{\tabcolsep}{3pt}
++  \begin{tabular}{@{}lll@{}}
++    \toprule
++    Object & Size & Basis \\
++    \midrule
++    Graph & 1.28\,GB & Array payload \\
++    PQ codes & 0.64\,GB & Array payload \\
++    ID/slot maps & 0.12\,GB & Array payload \\
++    Reranking buffers & $9\times128$\,MiB & Mappings \\
++    Software cache & 4\,GiB & Capacity limit \\
++    RAM backing & 28\,GiB & Logical capacity \\
++    \bottomrule
++  \end{tabular}
++\end{table}
+ 
+ \begin{figure*}[t]
+   \centering
+@@ -146,28 +210,35 @@
+ \end{figure*}
+ 
+ \paragraph{Comparison with demand fetching.}
+-\sys{} improves throughput over Optimized Demand on all three corpora
+-at the primary recall targets (Figure~\ref{fig:eval-main}). It achieves
+-$1.83$--$2.45\times$ the throughput while retaining the same candidates
+-and recall. This result measures the combined execution strategy:
+-fetching pages before reranking and overlapping more queries, with the
+-copy resources specified in Section~\ref{sec:eval-setup}.
+-The latency tradeoff varies by dataset. Mean latency falls on T2I and
+-YFCC but rises on LAION, from 35.0 to 37.8\,ms, despite higher throughput.
+-Section~\ref{sec:discuss} reports the extreme query latencies that affect
+-these means.
++The combined execution strategy increases throughput without changing
++the internal search results (Figure~\ref{fig:eval-main}). At the primary
++recall targets, \sys{} achieves $1.83$--$2.45\times$ the throughput of
++Optimized Demand with identical candidates and recall. It fetches pages
++before reranking and overlaps more queries, using the resources in
++Table~\ref{tab:eval-resources}. These changes improve throughput on all
++three corpora, while their latency effect varies. Mean latency falls on
++T2I and YFCC but rises on LAION, from 35.0 to 37.8\,ms.
++Section~\ref{sec:eval-load} examines the query tail beyond P99.
+ 
+ \paragraph{Comparison with PipeANN.}
+-The throughput ordering depends on workload and recall. At the primary
++The comparison with PipeANN shows different throughput orderings across
++workloads and recall targets. At the primary
+ T2I points, \sys{} achieves $2.0\times$ PipeANN's throughput with
+ mean latencies of 26.5 and 27.1\,ms, respectively; their recalls are
+ 0.9293 and 0.9202. PipeANN has higher throughput at the primary YFCC
+ target, while \sys{} leads near Recall@10 $0.98$. PipeANN remains faster
+-throughout the overlapping LAION frontier. These are comparisons between
+-the complete systems and storage paths described in
+-Section~\ref{sec:eval-setup}; the results do not isolate an interface gain.
+-
+-\subsection{Effects of Fetching and Scheduling}
++throughout the overlapping LAION frontier.
++
++Read volume alone does not explain this ordering. At the primary LAION
++points, \sys{} reads 0.911\,MiB per query from the backing NVMe devices,
++compared with PipeANN's 1.682\,MiB, yet has lower throughput. The systems
++differ in search, data access, and storage paths, as described in
++Section~\ref{sec:eval-setup}. We therefore use this comparison to locate
++the workloads where the complete runtime is competitive; the internal
++studies below examine its fetching, request organization, and scheduling
++choices separately.
++
++\subsection{Fetching Policies}
+ \label{sec:eval-ablate}
+ 
+ \begin{figure}[!tb]
+@@ -193,19 +264,84 @@
+ \end{figure}
+ 
+ \paragraph{Batch fetching.}
+-Submitting committed reads as a batch with more copy parallelism improves
+-throughput and P99 latency across all three corpora
+-(Figure~\ref{fig:eval-ablate}). This experiment uses one search worker
+-and one active query. Serialized fetches pages individually with one
+-copy worker; Post-commit batch and Wise Prefetcher each use 16 copy
+-workers. The first comparison therefore changes both submission policy
+-and copy resources. On T2I, moving from Serialized to Post-commit batch
+-raises throughput from 35.3 to 90.3\,QPS and lowers P99 from 39.8 to
+-15.1\,ms. Wise Prefetcher adds coalescing, but its throughput confidence
+-intervals overlap those of Post-commit batch. Section~\ref{sec:eval-physical}
+-examines their difference in completed block reads.
+-
+-\begin{figure*}[t]
++Organizing a query's committed reads as a batch makes them available to
++parallel copy workers before reranking. Figure~\ref{fig:eval-ablate}
++compares this configuration with Serialized fetching, using one search
++worker and one active query. Serialized fetches missing pages
++individually with one copy worker; Post-commit batch and Wise Prefetcher
++each use 16 copy workers. The comparison therefore changes both
++submission policy and copy parallelism while retaining the co-use layout.
++On T2I, Post-commit batch raises throughput from 35.3 to 90.3\,QPS and
++lowers P99 from 39.8 to 15.1\,ms. The same ordering holds on YFCC and
++LAION. The gain establishes the benefit of the combined configuration,
++without isolating submission timing at a fixed copy-worker count.
++
++Coalescing has a smaller throughput effect in this experiment. Wise
++Prefetcher adds coalescing to Post-commit batch, but their throughput
++confidence intervals overlap on all three corpora. We therefore examine
++the request stream in Section~\ref{sec:eval-physical} to determine what
++this mechanism changes beyond throughput.
++
++\subsection{Request Organization}
++\label{sec:eval-physical}
++
++\begin{figure*}[!t]
++  \centering
++  \begin{minipage}[t]{0.32\textwidth}
++    \centering
++    \includegraphics[width=\linewidth]{figs/figure10a-placement.pdf}\\[0.15em]
++    {(a)~Requested pages}
++  \end{minipage}\hfill
++  \begin{minipage}[t]{0.32\textwidth}
++    \centering
++    \includegraphics[width=\linewidth]{figs/figure10b-traffic.pdf}\\[0.15em]
++    {(b)~NVMe read traffic}
++  \end{minipage}\hfill
++  \begin{minipage}[t]{0.32\textwidth}
++    \centering
++    \includegraphics[width=\linewidth]{figs/figure10c-extents.pdf}\\[0.15em]
++    {(c)~I/O coalescing}
++  \end{minipage}
++  \caption{I/O effects on T2I-10M at $L{=}400$. Panels (a--b) compare
++    original and co-use placement at $T{=}8$; panel (c) compares Post-commit
++    batch with Wise Prefetcher at $T{=}1$. Panel (a) counts logical page
++    requests; panels (b--c) use OS block-device counters. The two comparisons
++    use different protocols and are reported separately.}
++  \Description{On T2I-10M at L=400, the first two panels compare original and co-use placement for requested pages and NVMe read traffic. The third compares Post-commit batch and Wise Prefetcher for completed block reads.}
++  \label{fig:eval-physical}
++\end{figure*}
++
++Placement and coalescing offer two ways to reduce data-movement work:
++fewer page requests and fewer block-read operations. The prefetcher first
++removes pages already buffered or in flight, as described in
++Section~\ref{sec:design-materialize}. We measure the remaining requests
++and backing-device activity on T2I-10M with $L{=}400$
++(Figure~\ref{fig:eval-physical}).
++
++\paragraph{Placement.}
++The co-use configuration has a smaller request footprint than the
++original layout at $T{=}8$. It requests 356.0 pages per query, compared
++with 375.4 for the original layout, a 5.2\% reduction. Backing-NVMe
++traffic falls by 5.8\%, from 1.022 to 0.963\,MiB per query. The requested
++page count comes from the runtime; read bytes come from OS block-device
++counters. These runs preserve search and query identities but use
++different executables, limiting attribution to layout alone.
++
++\paragraph{Coalescing.}
++Combining requests reduces completed block reads without a clear
++throughput separation in the single-query experiment. This comparison
++uses one executable at $T{=}1$, with the same layout and copy-worker
++count. Moving from Post-commit batch to Wise Prefetcher reduces completed
++block reads by 7.0\%, from 237.3 to 220.7 per query. Together with the
++overlapping throughput confidence intervals in
++Figure~\ref{fig:eval-ablate}, this result shows why request efficiency and
++end-to-end speedup must be evaluated separately.
++
++
++\subsection{Query Scheduling}
++\label{sec:eval-schedule}
++
++\begin{figure*}[!t]
+   \centering
+   \begin{minipage}[t]{0.32\textwidth}
+     \centering
+@@ -231,94 +367,46 @@
+   \label{fig:eval-batching}
+ \end{figure*}
+ 
++After a committed batch is submitted, independent queries can provide
++work while its reads complete. Both configurations in
++Figure~\ref{fig:eval-batching} already overlap two query slots per search
++worker. They differ in how copy work is distributed: Per-thread
++pipelines use local pools, whereas \sys{} shares the copy pool and
++coordinates fetch admission across workers. Total copy-worker counts
++match at each $T$. This experiment measures the additional effect of
++sharing transfer capacity after query overlap is already available.
++
++
+ \paragraph{Shared scheduling.}
+-Sharing the copy pool and coordinating fetch admission provides a modest
+-throughput gain over per-thread pipelines at $T{=}8$
+-(Figure~\ref{fig:eval-batching}). Both configurations already overlap two
+-queries per search worker and use the same total number of copy workers
+-at each $T$. This comparison measures the incremental effect of shared
+-scheduling, rather than the full benefit of introducing query overlap.
+-At $T{=}8$, throughput increases by 7.4\% on T2I, 2.8\% on YFCC, and
+-3.8\% on LAION. P99 is slightly higher on all three corpora, and some
+-lower thread counts show no throughput gain or a small regression.
+-Sharing transfer capacity therefore has a workload-dependent throughput
+-and latency tradeoff even when query slots and copy-worker counts match.
+-
+-\subsection{Effects on I/O}
+-\label{sec:eval-physical}
+-
+-Placement and coalescing target different parts of the request stream:
+-the former groups vectors onto fewer pages, while the latter combines
+-nearby page reads. We examine these effects separately on T2I-10M with
+-$L{=}400$ (Figure~\ref{fig:eval-physical}).
+-
+-At $T{=}8$, the co-use layout requests 356.0 pages per query, compared
+-with 375.4 for the original layout, a 5.2\% reduction. Backing-NVMe
+-traffic falls by 5.8\%, from 1.022 to 0.963\,MiB per query. The requested
+-page count comes from the runtime; read bytes come from OS block-device
+-counters. These runs preserve search and query identities but use
+-different executables, limiting attribution to layout alone.
+-
+-The coalescing comparison uses one executable at $T{=}1$, with the same
+-layout and copy-worker count. Completed block reads fall from 237.3 to
+-220.7 per query (7.0\%) when moving from Post-commit batch to Wise
+-Prefetcher. This demonstrates fewer block reads in this comparison,
+-while Figure~\ref{fig:eval-ablate} shows overlapping throughput confidence
+-intervals. Block-device counters do not measure SSD-internal NAND traffic
+-or controller commands, and may include other process activity.
+-
+-\begin{figure*}[t]
+-  \centering
+-  \begin{minipage}[t]{0.32\textwidth}
+-    \centering
+-    \includegraphics[width=\linewidth]{figs/figure10a-placement.pdf}\\[0.15em]
+-    {(a)~Requested pages}
+-  \end{minipage}\hfill
+-  \begin{minipage}[t]{0.32\textwidth}
+-    \centering
+-    \includegraphics[width=\linewidth]{figs/figure10b-traffic.pdf}\\[0.15em]
+-    {(b)~NVMe read traffic}
+-  \end{minipage}\hfill
+-  \begin{minipage}[t]{0.32\textwidth}
+-    \centering
+-    \includegraphics[width=\linewidth]{figs/figure10c-extents.pdf}\\[0.15em]
+-    {(c)~I/O coalescing}
+-  \end{minipage}
+-  \caption{I/O effects on T2I-10M at $L{=}400$. Panels (a--b) compare
+-    original and co-use placement at $T{=}8$; panel (c) compares Post-commit
+-    batch with Wise Prefetcher at $T{=}1$. Panel (a) counts logical page
+-    requests; panels (b--c) use OS block-device counters. The two comparisons
+-    use different protocols and are reported separately.}
+-  \Description{On T2I-10M at L=400, the first two panels compare original and co-use placement for requested pages and NVMe read traffic. The third compares Post-commit batch and Wise Prefetcher for completed block reads.}
+-  \label{fig:eval-physical}
++Shared scheduling increases throughput at the primary worker count,
++with a small tail-latency cost. At $T{=}8$, throughput rises by 7.4\% on
++T2I, 2.8\% on YFCC, and 3.8\% on LAION. P99 is slightly higher on all
++three corpora. The full thread sweep also includes lower thread counts
++with no gain or a small regression. Thus, sharing transfer capacity adds
++throughput in the primary configuration, but equal query-slot and
++copy-worker counts do not imply a uniform performance benefit.
++
++\subsection{Load and Cache Sensitivity}
++\label{sec:eval-load}
++\label{sec:eval-robustness}
++
++\begin{figure*}[!t]
++  \centering
++  \includegraphics[width=\textwidth]{figs/load-tail-latency.pdf}
++  \caption{Open-loop service curves at eight search workers. Blue labels
++    give the offered rate as a multiple of $\lambda_0$
++    (Table~\ref{tab:eval-load}); all systems use the same five rates within
++    each dataset. All five offered rates are retained, including those
++    that overload a system. Points are five-run medians with 95\%
++    confidence intervals, and P99 includes
++    queueing. This study is separate from the recall sweep in
++    Figure~\ref{fig:eval-main}.}
++  \Description{Achieved throughput and end-to-end P99 latency for
++    Per-thread pipelines, PipeANN, and CommitANN on T2I, YFCC, and LAION.}
++  \label{fig:eval-load}
+ \end{figure*}
+ 
+-\subsection{Effect of Cache Capacity}
+-\label{sec:eval-robustness}
+-
+-\begin{figure}[!tb]
+-  \centering
+-  \includegraphics[width=0.94\columnwidth]{figs/hide-cache-sensitivity.pdf}
+-  \caption{T2I-10M throughput and P99 latency with a 1--8\,GiB software
+-    page cache, at $L{=}400$ and $T{=}8$. Five-run medians and
+-    95\% confidence intervals.}
+-  \Description{Throughput and P99 latency versus software cache capacity.}
+-  \label{fig:eval-robustness}
+-\end{figure}
+-
+-Larger software caches improve throughput and lower median P99 latency
+-in the T2I-10M sweep (Figure~\ref{fig:eval-robustness}). We vary the cache
+-from 1 to 8\,GiB while retaining $L{=}400$, eight search workers, and the
+-primary fetching and scheduling configuration. Throughput rises from
+-466 to 666\,QPS, while P99 falls from 50.5 to 33.5\,ms. The two metrics
+-respond differently at larger capacities: throughput continues to rise
+-between 4 and 8\,GiB, while the P99 medians change only from 34.9 to
+-33.5\,ms. This experiment measures sensitivity to the backend cache;
+-it does not quantify total host-memory savings.
+-
+-\subsection{Performance under Offered Load}
+-\label{sec:eval-load}
+-
++\paragraph{Offered load.}
+ We next measure how arrival rate changes the throughput and tail-latency
+ tradeoff. This separate open-loop study uses eight search workers and
+ five runs of 10,000 queries per point. Offered rates are 0.25, 0.50,
+@@ -348,21 +436,6 @@
+   \end{tabular}
+ \end{table}
+ 
+-\begin{figure*}[t]
+-  \centering
+-  \includegraphics[width=\textwidth]{figs/load-tail-latency.pdf}
+-  \caption{Open-loop service curves at eight search workers. Blue labels
+-    give the offered rate as a multiple of $\lambda_0$
+-    (Table~\ref{tab:eval-load}); all systems use the same five rates within
+-    each dataset. All five offered rates are retained, including those
+-    that overload a system. Points are five-run medians with 95\%
+-    confidence intervals, and P99 includes
+-    queueing. This study is separate from the recall sweep in
+-    Figure~\ref{fig:eval-main}.}
+-  \Description{Achieved throughput and end-to-end P99 latency for
+-    Per-thread pipelines, PipeANN, and CommitANN on T2I, YFCC, and LAION.}
+-  \label{fig:eval-load}
+-\end{figure*}
+ 
+ \sys{} sustains the highest tested arrival rate on T2I, while PipeANN
+ saturates. At $1.25\lambda_0$, \sys{} delivers 368.9\,QPS with
+@@ -377,3 +450,63 @@
+ and YFCC, but higher P99 on LAION. Thus, the throughput gains in the
+ closed-loop scheduling study do not imply a uniform tail-latency benefit
+ under controlled arrivals.
++
++\paragraph{Latency beyond P99.}
++The primary closed-loop runs also contain rare delays that P99 does not
++capture. Table~\ref{tab:eval-tail} summarizes their archived per-query
++latencies, separately from the open-loop study above. In each primary
++T2I and LAION run, 8--9 of \sys{}'s 10,000 queries exceed one second.
++The longest query takes 15.3--18.2 seconds on T2I and 22.0--24.9 seconds
++on LAION across the five runs. No Demand query exceeds one second in
++these runs. These observations limit the latency claim: higher
++throughput and lower P99 can coexist with rare, much longer queries.
++The records do not identify the cause of these delays. PipeANN is
++excluded from this additional analysis because its archived records
++do not include per-query latency arrays.
++
++\begin{table}[t]
++  \centering
++  \caption{Tail latency at the internal primary recall points, with
++    five cold closed-loop runs of 10,000 queries per row. P99.9 is the
++    median of the five run-level percentiles. Counts above one second
++    and maximum latency give the range across runs, not confidence
++    intervals. Demand denotes Optimized Demand.}
++  \label{tab:eval-tail}
++  \small
++  \setlength{\tabcolsep}{3pt}
++  \begin{tabular}{@{}llrrr@{}}
++    \toprule
++    Dataset & System & \shortstack{P99.9\\(ms)}
++      & \shortstack{Queries\\$>1$\,s} & \shortstack{Maximum\\(s)} \\
++    \midrule
++    T2I & Demand & 126.9 & 0 & 0.13--0.18 \\
++        & \sys{} & 225.8 & 8--9 & 15.31--18.19 \\
++    YFCC & Demand & 15.6 & 0 & 0.03--0.05 \\
++         & \sys{} & 18.5 & 0--1 & 0.03--1.18 \\
++    LAION & Demand & 205.0 & 0 & 0.23--0.25 \\
++          & \sys{} & 272.4 & 8--9 & 21.99--24.91 \\
++    \bottomrule
++  \end{tabular}
++\end{table}
++
++\paragraph{Cache capacity.}
++
++\begin{figure}[!tb]
++  \centering
++  \includegraphics[width=0.94\columnwidth]{figs/hide-cache-sensitivity.pdf}
++  \caption{T2I-10M throughput and P99 latency with a 1--8\,GiB software
++    page cache, at $L{=}400$ and $T{=}8$. Five-run medians and
++    95\% confidence intervals.}
++  \Description{Throughput and P99 latency versus software cache capacity.}
++  \label{fig:eval-robustness}
++\end{figure}
++
++Larger software caches improve throughput and lower median P99 latency
++in the T2I-10M sweep (Figure~\ref{fig:eval-robustness}). We vary the cache
++from 1 to 8\,GiB while retaining $L{=}400$, eight search workers, and the
++primary fetching and scheduling configuration. Throughput rises from
++466 to 666\,QPS, while P99 falls from 50.5 to 33.5\,ms. The two metrics
++respond differently at larger capacities: throughput continues to rise
++between 4 and 8\,GiB, while the P99 medians change only from 34.9 to
++33.5\,ms. This experiment measures sensitivity to the backend cache;
++it does not quantify total host-memory savings.
+--- a/paper/sections/discussion.tex
++++ b/paper/sections/discussion.tex
+@@ -38,10 +38,12 @@
+ \paragraph{Resource and tail-latency tradeoffs.}
+ Equal search-thread counts do not equalize all resources: the primary
+ configuration uses more active query slots and copy workers than Demand.
+-Each primary T2I and LAION run contains 8--9 queries longer than one
+-second. Per-run maxima range from 15.3--18.2 seconds on T2I and 22.0--24.9
+-seconds on LAION; their cause is unresolved. P99 alone hides this tail. The shared scheduler also slightly worsens P99 relative
+-to per-thread pipelines at the primary operating point. We do not claim
+-starvation freedom or a tail-latency guarantee. The retained warm-cache
+-trials also have lower median throughput than their cold counterparts on
+-all three datasets; warming is not uniformly beneficial in these records.
++Table~\ref{tab:eval-tail} reports rare delays beyond P99 whose cause
++remains unresolved. The shared scheduler also slightly worsens P99
++relative to per-thread pipelines at the primary operating point. We do not claim
++starvation freedom or a tail-latency guarantee. A separate cold/warm
++comparison uses five runs per point, the primary $L$, eight search
++workers, and a 4\,GiB backend cache. Reruns that retain the backend
++cache have 0.9--3.6\% lower median throughput than their cold
++counterparts across the three datasets. These records do not establish
++a benefit from warming the cache.

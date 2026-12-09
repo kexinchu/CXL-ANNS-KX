@@ -1,0 +1,16 @@
+\begin{table}[t]
+  \centering
+  \caption{Supplementary service comparison on T2I-1M at $K{=}8$ (conditions in Section~\ref{sec:eval-setup}): five-run medians. Text ratios are medians of per-seed paired ratios and can differ from ratios of the tabulated medians.}
+  \label{tab:eval-cxl-service}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    Configuration & \shortstack{Total CXL\\budget} & QPS & \shortstack{P99\\(ms)} & Recall@10 \\
+    \midrule
+    \sys{} & 256 MiB & 302 & 54.4 & 0.9495 \\
+    \sys{} & 1 GiB & 987 & 15.7 & 0.9495 \\
+    \shortstack{Resident CPU+CXL} & 1 GiB & 4041 & 5.01 & 0.9503 \\
+    \bottomrule
+  \end{tabular}
+\end{table}

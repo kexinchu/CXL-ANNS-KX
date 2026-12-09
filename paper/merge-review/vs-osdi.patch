@@ -1,0 +1,747 @@
+--- a/paper/Makefile
++++ b/paper/Makefile
+@@ -9,7 +9,7 @@
+ FLAGS := -pdf -interaction=nonstopmode -halt-on-error
+ MAIN  := main.tex
+ 
+-.PHONY: all clean pages help rebuild
++.PHONY: all clean pages help rebuild figures
+ 
+ .DEFAULT_GOAL := all
+ 
+@@ -18,6 +18,11 @@
+ 
+ rebuild:
+ 	$(LATEX) $(FLAGS) -g $(MAIN)
++
++# Render from frozen aggregate CSVs only; this never launches experiments.
++figures:
++	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 tools/plot_candidate.py
++	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python3 tools/plot_load.py
+ 
+ pages: all
+ 	@pdfinfo main.pdf 2>/dev/null | awk '/Pages:/ {print}'
+@@ -30,6 +35,7 @@
+ 	@echo "Targets:"
+ 	@echo "  make         Build paper/main.pdf (skip if up-to-date)"
+ 	@echo "  make rebuild Force full recompile"
++	@echo "  make figures Regenerate manuscript plots from bundled CSVs"
+ 	@echo "  make pages   Build and show page count"
+ 	@echo "  make clean   Remove build artifacts"
+ 	@echo "  make help    Show this message"
+--- a/paper/SUBMISSION.md
++++ b/paper/SUBMISSION.md
+@@ -4,6 +4,9 @@
+ `latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex`.
+ The manuscript alias is **CommitANN**; historical record IDs retain their
+ original system names so evidence identity is not changed.
++This `paper` directory is the active editing and build location after merging
++the OSDI candidate with the existing evaluation workspace. The merge review
++and source comparisons are in `merge-review/README.md`.
+ 
+ The template is the unmodified USENIX style downloaded from
+ https://files.usenix.org/s3fs-public/usenix2019_v3.sty . Its source hash is in
+@@ -14,6 +17,7 @@
+ Official requirements:
+ https://www.usenix.org/conference/osdi27/requirements-authors
+ and https://www.usenix.org/conference/osdi27/call-for-papers .
++Both pages were checked on December 2, 2026.
+ Abstract registration closes December 1, 2026 at 22:59 UTC; the paper deadline
+ is December 8, 2026 at 22:59 UTC. Preparing and pushing this candidate does not
+ register or submit a paper in HotCRP.
+@@ -27,6 +31,15 @@
+ `candidate-cell-manifest.anonymous.json` maps their numeric columns to the
+ original CSV cells and 580 exact accepted-run hashes. The broader source
+ manifest and selection ledger retain negative and separate-protocol results.
++
++The merged manuscript additionally includes all 45 open-loop load marks from
++`evaluation_workspace/data/supplemental-two-figures.csv`, covering 225 unique
++historical runs. `evidence/load-protocol.json` records the exact selection and
++source hash. Every selected mark passes the retained source audit and its
++overlapping numeric cells are unchanged. This campaign is reported separately
++from the primary recall sweep: its T2I internal executable differs, and its
++offered rates and search settings are explicitly stated in the load subsection.
++No new performance experiments were run during the manuscript merge.
+ 
+ The fixed primary rule selects the smallest tested L reaching recall 0.92 on
+ T2I or 0.90 on YFCC/LAION, at eight search threads under the recorded cold
+@@ -51,17 +64,20 @@
+   from the audited workspace. The original source files remain available.
+   They are not a substitute for the complete ATC'23 CXL-ANNS artifact.
+ 
+-Regenerate the candidate plots with `python3 tools/plot_candidate.py`
+-(requires NumPy and Matplotlib). The renderer reads CSV measurements; it does
+-not access hardware or modify experiment records. Unused legacy figures and
+-section files are not evidence for the current compiled paper.
++Regenerate the compiled manuscript's plots with `make figures` (requires
++NumPy and Matplotlib). This runs `tools/plot_candidate.py` for the OSDI panels
++and `tools/plot_load.py` for the separate load campaign. Both renderers read
++bundled CSV measurements without accessing hardware or modifying experiment
++records. The historical workspace renderer retains its old presentation;
++unused legacy figures and section files are not evidence for the compiled paper.
+ 
+ ## Open items before actual submission
+ 
+-1. The complete original CXL-ANNS baseline remains unavailable. The user has
+-   chosen to wait for its artifact. No software substitute is claimed.
+-2. Physical CXL.mem/FPGA end-to-end results remain unqualified. The user has
+-   requested that the current hardware state be held unchanged.
++1. The compiled manuscript contains no reproduced complete CXL-ANNS baseline.
++   Integrate one only with its actual artifact and comparable search-quality
++   and resource conditions; a passive-CXL host-search proxy is not that system.
++2. The evidence incorporated here does not qualify physical CXL.mem/FPGA
++   end-to-end performance. Such claims require a separately measured path.
+ 3. Retained T2I/LAION latency traces include rare queries lasting seconds.
+    Their cause is unresolved; P99 does not expose this tail. This is a material
+    evaluation limitation, alongside unequal query/copy resources and the lack
+@@ -72,8 +88,10 @@
+ 5. Authors must confirm coding-agent involvement in system implementation and
+    add the required disclosure if applicable. This revision edits an existing
+    manuscript; it does not attest how the evaluated implementation was made.
+-6. Authors must supply the HotCRP author list and senior-reviewer nomination
+-   (or exemption), and confirm dual-submission/resubmission requirements.
++6. Authors must confirm the existing abstract registration, supply the HotCRP
++   author list and senior-reviewer nomination (or exemption), and complete
++   the required resubmission information and improvement summary for the
++   prior ASPLOS submission. The local merge does not register or submit a paper.
+ 
+ The manuscript is a reviewable submission candidate with these explicit
+ limitations, not a certification that the remaining scientific and author
+--- /dev/null
++++ b/paper/evaluation_workspace/README.md
+@@ -0,0 +1,122 @@
++# FlashANNS Evaluation figure workspace
++
++## Use in the merged OSDI manuscript
++
++The active manuscript is `../main.tex` and uses the anonymous alias
++**CommitANN**. Historical CSV identifiers remain unchanged. The OSDI baseline
++already uses the eligible primary marks in `../evidence/evaluation.csv`;
++this workspace is their source, not an additional independent experiment.
++The separate open-loop campaign is now included through
++`../tools/plot_load.py`. Its 45 marks remain separate from the primary sweep.
++
++For the figures compiled into the merged manuscript, run `make figures` from
++the paper directory. This reads only the bundled aggregate CSVs. The
++`regenerate.sh` workflow below reproduces historical handoff figures, including
++legacy labels and excluded wait counters; those figures do not supersede the
++selected OSDI plots. `data/quality-notes.md` is an earlier campaign snapshot;
++the frozen supplemental contract and OSDI evidence ledger govern the selection.
++
++This directory is a compact, editable handoff for the Evaluation figures. It
++contains the complete eight-figure paper contract, including the
++original-layout Demand control on all three datasets.
++
++## What is complete
++
++The original six figures are reproducible from `data/current-six-figures.csv`.
++That aggregate contains 128 marks backed by 640 unique accepted runs (five
++runs per mark); every referenced run is present under the authoritative
++accepted-evidence root. The corresponding provenance map is
++`data/current-six-figures.provenance.json`.
++
++| Figure | PDF and PNG | Data used |
++|---|---|---|
++| T2I frontier | `figures/current/frontier-t2i.*` | q2, T2I |
++| YFCC frontier | `figures/current/frontier-yfcc.*` | q2, YFCC |
++| LAION frontier | `figures/current/frontier-laion.*` | q2, LAION |
++| Wise Prefetcher | `figures/current/wise-ablation.*` | q3_t1, T2I; OS block-device counters |
++| Continuous batching | `figures/current/batching-ablation.*` | q3_t8, all datasets |
++| Hide / robustness | `figures/current/hide-robustness.*` | q4_hide, q4_cold_warm, q4_cache |
++| Open-loop tail latency | `figures/supplemental/load-tail-latency.*` | q3_load, all datasets |
++| Prefetch I/O efficiency | `figures/supplemental/prefetch-io-efficiency.*` | T2I layout and q3_t1 controls |
++
++`data/figure-status.csv` gives the row/run counts and remaining gaps in a form
++that can be opened directly in a spreadsheet.
++
++### Supplemental evidence and metric semantics
++
++`data/supplemental-two-figures.csv` contains 45 open-loop load marks and five
++I/O-control marks, backed by 250 unique accepted runs. The exact run list is in
++`data/supplemental-two-figures.provenance.json`; the audit outcome and metric
++definitions are in `data/supplemental-two-figures.quality-report.json`.
++
++The load data is curated rather than mixed: T2I uses campaign `68c6`, while
++YFCC and LAION use `4ad7-c3ef`; each dataset/system/rate mark has repeats 0--4.
++T2I PipeANN uses its recall-matched `L=2400`, while the internal systems use
++`L=400`.
++
++The frozen `extent_use_pct` and `scored_vec_B` counters are zero and are not
++used. Host-window requests are not NAND misses. The legacy fields
++`nand_read_bytes` and `nand_read_commands` contain OS block-device read-byte
++and completed-read deltas, not SSD-internal NAND telemetry or controller
++command counts. Read amplification divides these backing-NVMe bytes by
++`slots_scored * dimension * element_bytes`. The legacy `nand_mib_per_query`
++alias is derived from the same byte counter. CSV field names are preserved
++for provenance; the merged manuscript uses the corrected metric names.
++
++## Original-layout Demand frontier
++
++The current aggregate includes 18 original-layout Demand marks: six $L$
++values on each of T2I-10M, YFCC-10M, and LAION-10M. Each mark has five accepted
++10,000-query repetitions, for 90 runs total. Consequently all three frontier
++PDFs are four-system figures and compare vector placement separately from
++prefetching and continuous batching. The placement pair uses different
++executables, so it is not a qualified single-variable binary ablation.
++
++The older `t2i-original-layout.*`, `original-layout-complete-marks.*`,
++`original-layout-incomplete-runs.csv`, and partial-preview directories are
++retained only as historical campaign snapshots. They are not manuscript input
++and are not regenerated by the current workflow.
++
++## Reproduce and edit
++
++Edit `scripts/plot_six_figures.py` or `scripts/supplemental_figures.py`, then run:
++
++```bash
++./regenerate.sh
++```
++
++The copied plotters regenerate from bundled aggregate CSVs and do not access
++raw devices. Their regression tests remain in the
++evaluation worktree and must be run from that checkout:
++
++```bash
++cd /root/chukexin/CXL-ANNS-KX/.worktrees/eval-flashanns-10m
++OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
++python3 -m unittest experiments.eval.flashanns.tests.test_plots \
++    experiments.eval.flashanns.tests.test_supplemental_figures
++```
++
++The script fixes BLAS to one thread because this host uses strict overcommit
++and NumPy's default 64-thread initialization can fail even when physical RAM
++is available. It regenerates vector PDFs and inspection PNGs without touching
++the raw runs.
++
++## Canonical source locations
++
++The files here are small working copies. Authoritative sources remain in the
++evaluation worktree:
++
++- accepted run records:
++  `/root/chukexin/CXL-ANNS-KX/.worktrees/eval-flashanns-10m/results/eval/flashanns/accepted/`
++- current aggregate and provenance:
++  `/root/chukexin/CXL-ANNS-KX/.worktrees/eval-flashanns-10m/results/eval/flashanns/provisional/non-q3-load-all-three-demand-orc/`
++- supplemental aggregate and provenance:
++  `/root/chukexin/CXL-ANNS-KX/.worktrees/eval-flashanns-10m/results/eval/flashanns/provisional/supplemental-two-figures/`
++- original-layout Demand runs:
++  `/root/chukexin/CXL-ANNS-KX/.worktrees/eval-flashanns-10m/results/eval/flashanns/accepted/{t2i10m,yfcc10m,laion10m}/33ba-orc1/q2_original/`
++- canonical plotting and aggregation code:
++  `/root/chukexin/CXL-ANNS-KX/.worktrees/eval-flashanns-10m/experiments/eval/flashanns/`
++
++The accepted tree still contains older `q3_load` campaigns. They are not part
++of the paper figure: `data/supplemental-contract.json` is the explicit selector
++for the 225 accepted load runs used here.
+--- a/paper/figs/fig_intro_position.tex
++++ b/paper/figs/fig_intro_position.tex
+@@ -36,18 +36,18 @@
+     % Design points
+     \node[pub] at (1.18,1.28)
+       {\textbf{DiskANN}\\[-0.5pt]
+-       {\tiny Flash + block I/O}};
++       {\scriptsize Flash + block I/O}};
+ 
+     \node[ours] at (2.68,1.28)
+       {\textbf{\sys{}}\\[-0.5pt]
+-       {\tiny Flash + memory}};
++       {\scriptsize Flash + memory}};
+ 
+     \node[idle] at (1.18,0.18)
+-      {\tiny unused};
++      {\scriptsize unused};
+ 
+     \node[pub] at (2.68,0.18)
+       {\textbf{CXL-ANNS}\\[-0.5pt]
+-       {\tiny DRAM + memory}};
++       {\scriptsize DRAM + memory}};
+ 
+   \end{tikzpicture}
+ 
+@@ -81,22 +81,23 @@
+       {Flash\\full-precision $D$};
+ 
+     \draw[<->, thick] (h) -- (w)
+-      node[midway, fill=white, inner sep=0.5pt, font=\tiny]
++      node[midway, fill=white, inner sep=0.5pt, font=\scriptsize]
+       {copy to host};
+ 
+     \draw[<-, thick, densely dashed] (w) -- (f)
+-      node[midway, fill=white, inner sep=0.5pt, font=\tiny]
++      node[midway, fill=white, inner sep=0.5pt, font=\scriptsize]
+       {fill};
+ 
+   \end{tikzpicture}
+ 
+   \vspace{1pt}
+-  {\scriptsize\textbf{(b) \sys{} storage hierarchy}}
++  {\scriptsize\textbf{(b) Target hierarchy}}
+   \end{minipage}
+ 
+   \caption{
+     \sys{} stores full-precision vectors on Flash and exposes memory-semantic
+-    access through a bounded CXL-DRAM page cache. Panel (b) shows the target hierarchy; required pages are copied to a Host
++    access through a bounded CXL-DRAM page cache; $D$ denotes the vector corpus.
++    Panel (b) shows the target hierarchy; required pages are copied to a Host
+     DRAM reranking buffer before
+     full-precision reranking.
+   }
+--- a/paper/main.tex
++++ b/paper/main.tex
+@@ -19,9 +19,9 @@
+ \maketitle
+ 
+ \begin{abstract}
+-We study graph ANNS with PQ-guided traversal and full-precision reranking. A compact index selects candidates before the runtime fetches their vectors. Large vector corpora need Flash capacity, but storage latency must stay off the reranking critical path. Existing systems either expose Flash as block I/O or keep the vector corpus in DRAM-class CXL memory. Flash-backed CXL memory fits neither model cleanly: it provides memory-semantic access to a bounded memory tier backed by Flash, so a page-cache miss requires an SSD read. Graph traversal identifies the final candidates only late: a demand fetch delays reranking, early prefetching is speculative, and one query exposes limited I/O after its candidates settle.
++Graph-based approximate nearest neighbor search (ANNS) can use compact product-quantization (PQ) codes to select candidates before full-precision reranking. Existing systems schedule explicit block reads or rely on a DRAM-resident Compute Express Link (CXL) tier. Flash-backed CXL memory offers capacity through a memory-semantic address space, but a miss in its bounded DRAM cache still requires a storage read. Fetching vectors on demand delays reranking; fetching them before the candidate set is fixed may transfer unused data. Waiting for the final candidates identifies the required pages, but leaves one query with a finite batch of reads to overlap.
+ 
+-We present \sys{}, a graph-ANNS runtime with an explicit candidate commitment boundary between graph traversal and candidate-vector fetching. Host-side PQ-guided graph traversal freezes a bounded candidate set and maps it to required pages. A cached page is copied to a Host DRAM reranking buffer; a missing page is first fetched from Flash. The runtime fetches every required vector page into Host DRAM before reranking, which then reads exclusively from the reranking buffer. To retain I/O parallelism, \sys{} schedules committed fetch batches across independent queries. Page deduplication removes redundant work; co-use-aware placement and I/O coalescing shape dense requests. We evaluate \sys{} using a software memory-semantic backend over physical NVMe SSDs and a 4\,GiB host-memory page cache on three 10M-vector corpora. At matched recall, it delivers $1.83$--$2.45\times$ the throughput of Optimized Demand over this hierarchy. Against a same-machine PipeANN block-I/O path, the relative performance depends on workload and recall: \sys{} is faster on T2I and at the high-recall end of YFCC, while PipeANN is faster on LAION and at lower YFCC recall. These measurements do not establish the performance of a physical CXL.mem SSD.
++We present \sys{}, a graph-ANNS runtime that uses the fixed candidate set to coordinate page fetching and query execution. It deduplicates the required pages, reuses resident or in-flight data, and admits reranking only when every required page is present in a Host DRAM buffer. Independent queries supply work while a committed query waits; co-use-aware placement and dense request coalescing shape the remaining page requests. We evaluate \sys{} on three 10M-vector corpora using a software memory-semantic backend over physical NVMe SSDs. At matched recall and equal search-thread count, it delivers $1.83$--$2.45\times$ the throughput of Optimized Demand, using more active-query slots and copy workers. Against the block-I/O system PipeANN on the same host with separate storage, performance depends on workload and recall: \sys{} leads on T2I and high-recall YFCC, while PipeANN leads on LAION and lower-recall YFCC.
+ \end{abstract}
+ 
+ \input{sections/intro}
+--- a/paper/sections/background.tex
++++ b/paper/sections/background.tex
+@@ -11,7 +11,7 @@
+ NSG~\cite{nsg}---associates each vector with a short list of neighbor IDs.
+ Given a query, search maintains a candidate beam of width $L$. It expands
+ the closest unread vertex, reads its neighbor list, estimates distances
+-with product-quantization (PQ) codes~\cite{pq}, and inserts promising
++with PQ codes~\cite{pq}, and inserts promising
+ neighbors into the beam. Each expansion determines which vertices can be
+ considered next. Consequently, the full-precision vectors needed later in
+ the search are not known at the beginning of the query.
+--- a/paper/sections/conclusion.tex
++++ b/paper/sections/conclusion.tex
+@@ -4,11 +4,12 @@
+ \sys{} exposes candidate commitment as a scheduling boundary for graph ANNS
+ over Flash-backed CXL memory. It maps committed candidates to pages, fetches
+ them into Host DRAM before reranking, and overlaps fetch batches across
+-independent queries. Placement and coalescing reduce physical I/O without
++independent queries. Placement and coalescing shape page requests without
+ changing the search. In the software backend over physical NVMe SSDs,
+-across three 10M-vector corpora, matched-recall throughput
+-improves by $1.83$--$2.45\times$ over Optimized Demand. PipeANN remains faster
++across three 10M-vector corpora, \sys{} delivers $1.83$--$2.45\times$ the
++throughput of Optimized Demand at matched recall and equal search-thread
++count, using more active-query slots and copy workers. PipeANN remains faster
+ on parts of the YFCC and LAION frontiers. The contribution is the runtime
+ contract joining known vector-page dependencies, explicit Flash issue, and
+-reranking readiness; generic prefetching and query concurrency are established
+-techniques.
++reranking readiness. Separate open-loop measurements characterize how the
++throughput and tail-latency tradeoff changes with offered load.
+--- a/paper/sections/design.tex
++++ b/paper/sections/design.tex
+@@ -36,7 +36,8 @@
+ be the pages required for reranking. Let $\mathcal{R}_C$ be the pages cached in
+ CXL DRAM, $\mathcal{I}$ those covered by active reads tracked by the
+ query's worker, and
+-$\mathcal{R}_H$ those present in the Host DRAM reranking buffer. The prefetcher
++$\mathcal{R}_H$ those present in the Host DRAM reranking buffer. Let $H_q$
++denote the required pages absent from that buffer. The prefetcher
+ forms $X_q$ from missing host pages not already covered by the worker's
+ active requests, then lets the backend resolve its cache:
+ \begin{equation}
+@@ -70,7 +71,7 @@
+ the ordering of ready compute and I/O work across queries. Their handoff is the
+ fixed pair $(P_q,X_q)$ produced after commitment.
+ 
+-\subsection{Wise Prefetcher: From Committed Vectors to Flash Requests}
++\subsection{Wise Prefetcher}
+ \label{sec:design-materialize}
+ \label{sec:design-movement}
+ 
+@@ -165,7 +166,7 @@
+ removes speculative lead time within one query; the next mechanism recovers
+ overlap from the service instead.
+ 
+-\subsection{Continuous Batching: Recovering Service-Level Concurrency}
++\subsection{Continuous Batching}
+ \label{sec:design-schedule}
+ 
+ Once query $q$ has committed, it cannot begin reranking until
+--- a/paper/sections/discussion.tex
++++ b/paper/sections/discussion.tex
+@@ -18,6 +18,8 @@
+ a cold query or sparse arrivals can still expose Flash latency. Smaller caches
+ and less page reuse can increase the fetch footprint. The optional $Q_{\max}$ admission bound gives no latency guarantee across
+ arbitrary arrival rates. The evaluated configuration uses $Q_{\max}=T$.
++The open-loop curves in Section~\ref{sec:eval-load} show how throughput
++saturates and queueing grows as offered load exceeds service capacity.
+ 
+ \paragraph{Static indexes and offline placement.}
+ Our Vamana/PQ-64 indexes are static and the co-use layout is learned offline.
+--- a/paper/sections/eval.tex
++++ b/paper/sections/eval.tex
+@@ -4,17 +4,18 @@
+ \section{Evaluation}
+ \label{sec:eval}
+ 
+-We evaluate \sys{} by asking four questions:
++We evaluate \sys{} by asking five questions:
+ 
+ \begin{enumerate}
+   \item[\textbf{Q1}] At matched recall, how do its end-to-end throughput and latency compare with Optimized Demand and PipeANN?
+-  \item[\textbf{Q2}] Which gains come from post-commit candidate-vector fetching and which come from Continuous Batching?
++  \item[\textbf{Q2}] How do fetching and scheduling policies affect performance under the tested resource configurations?
+   \item[\textbf{Q3}] How do co-use placement and I/O coalescing alter backing-SSD I/O?
+   \item[\textbf{Q4}] How does software page-cache capacity affect throughput and tail latency?
++  \item[\textbf{Q5}] How does offered request load affect achieved throughput and end-to-end P99 latency?
+ \end{enumerate}
+ 
+ We first establish the end-to-end result and isolate its main sources. We then
+-examine secondary I/O effects and cache-capacity sensitivity.
++examine I/O effects, cache-capacity sensitivity, and service behavior under load.
+ 
+ \subsection{Experimental Setup}
+ \label{sec:eval-setup}
+@@ -40,7 +41,7 @@
+     Flash backing & Two physical 1.92\,TB CD8P NVMe SSDs (3.84\,TB total); 2\,MiB striping \\
+     Corpora & T2I-10M, YFCC-10M, and LAION-10M \\
+     Index & Vamana, $R{=}32$; graph and PQ-64 codes in Host DRAM; full-precision reranking \\
+-    Protocol & Cold $L$ sweep; five runs per point; median with 95\% confidence interval \\
++    Primary protocol & Cold $L$ sweep; five runs per point; median with 95\% confidence interval \\
+     Primary settings & Recall@10 $\geq 0.92$ for T2I; Recall@10 $\geq 0.90$ otherwise; $T{=}8$ unless noted \\
+     \bottomrule
+   \end{tabular}
+@@ -121,7 +122,7 @@
+ Figure~\ref{fig:eval-main} shows the end-to-end recall--throughput and recall--latency frontiers.
+ Optimized Demand and \sys{} execute the same graph search at each $L$ and consequently return the same candidate set.
+ Their vertical separation compares runtime policies at fixed search quality
+-and worker count, including the extra query slots in \sys{}.
++and search-thread count, including the extra query slots in \sys{}.
+ At the primary recall targets, \sys{} provides $1.83$--$2.45\times$ the throughput of Optimized Demand across the three datasets.
+ This comparison measures fetching pages before reranking and overlapping
+ them across more active queries on the same software memory hierarchy.
+@@ -164,7 +165,8 @@
+   \end{minipage}
+   \caption{Wise Prefetcher ablation at $T{=}1$.
+     Serialized fetches missing pages individually; Post-commit batch submits
+-    the committed page set together; All three use the co-use layout; Wise Prefetcher enables coalescing.
++    the committed page set together; Wise Prefetcher enables coalescing.
++    All three use the co-use layout.
+     Serialized allocates one copy worker; the batched variants allocate 16.}
+   \Description{P99 latency and throughput for Serialized, Post-commit batch, and Wise Prefetcher.}
+   \label{fig:eval-ablate}
+@@ -207,11 +209,11 @@
+     {(c)~LAION-10M}
+   \end{minipage}
+   \caption{Continuous Batching ablation over $T{=}1$--16 worker threads.
+-    Prefetcher Only has two query slots per search worker and partitions
++    Per-thread pipelines use two query slots per search worker and partition
+     its copy workers among per-thread pipelines; \sys{} shares the copy
+     pool and schedules ready work across those pipelines.
+     Both configurations use the same number of copy workers.}
+-  \Description{Throughput versus worker threads for Prefetcher Only and CommitANN on T2I, YFCC, and LAION.}
++  \Description{Throughput versus worker threads for Per-thread pipelines and CommitANN on T2I, YFCC, and LAION.}
+   \label{fig:eval-batching}
+ \end{figure*}
+ 
+@@ -272,7 +274,7 @@
+   \label{fig:eval-physical}
+ \end{figure*}
+ 
+-\subsection{Cache Sensitivity and Instrumentation Scope}
++\subsection{Software Cache Sensitivity}
+ \label{sec:eval-robustness}
+ 
+ \begin{figure}[t]
+@@ -292,3 +294,46 @@
+ stall. We therefore exclude the legacy zero-wait plot as evidence of zero
+ end-to-end stall. The readiness gate is an implementation invariant, while
+ this experiment measures throughput and latency under changing cache capacity.
++
++\subsection{Service Behavior under Offered Load}
++\label{sec:eval-load}
++
++We use a separate open-loop campaign to measure queueing under increasing
++offered load. Each point uses eight search threads and five runs of 10,000
++queries. The five offered rates are 0.25, 0.50, 0.75, 1.00, and 1.25 times
++a fixed reference rate for each dataset: 295.34~QPS for T2I,
++2933.21~QPS for YFCC, and 406.01~QPS for LAION. Each system receives the
++same rates and query order within a dataset. T2I uses $L{=}400$ for the
++internal systems and $L{=}2400$ for PipeANN; YFCC uses $L{=}50$ and LAION
++uses $L{=}400$ for all systems. Their Recall@10 ranges are
++0.9201--0.9293, 0.9066--0.9119, and 0.9131--0.9204, respectively.
++The T2I internal executable differs from that in the primary sweep;
++the campaigns are reported separately. Figure~\ref{fig:eval-load}
++plots achieved throughput against P99 latency, including queueing, for
++Per-thread pipelines, \sys{}, and PipeANN.
++
++\begin{figure*}[t]
++  \centering
++  \includegraphics[width=\textwidth]{figs/load-tail-latency.pdf}
++  \caption{Open-loop service curves at eight search threads. Markers follow
++    increasing offered rates from 0.25 to 1.25 times each dataset's fixed
++    reference rate. Every curve retains all five rates, including overload;
++    points are five-run medians and error bars are 95\% confidence intervals.
++    P99 includes queueing. This campaign is separate from the primary
++    recall sweep in Figure~\ref{fig:eval-main}.}
++  \Description{Achieved throughput and end-to-end P99 latency for
++    Per-thread pipelines, PipeANN, and CommitANN on T2I, YFCC, and LAION.}
++  \label{fig:eval-load}
++\end{figure*}
++
++On T2I, \sys{} sustains 368.9 of 369.2 offered QPS at the highest rate
++with 77.7\,ms P99. PipeANN achieves 295.0~QPS with 6.75\,s P99 at that
++rate. On YFCC and LAION, \sys{} achieves 2930.5 of 2933.2 and 395.5 of
++406.0 offered QPS at the reference rates. At the highest rates, its
++throughput reaches 3008.0 and 424.3~QPS while P99 rises to 593.2\,ms and
++3.79\,s; PipeANN tracks the offered rates with 5.63 and 6.05\,ms P99.
++At the reference rate, shared scheduling reduces P99 relative to
++Per-thread pipelines on T2I and YFCC, but increases it on LAION.
++These curves identify a workload-dependent throughput--latency tradeoff:
++the readiness gate controls when reranking executes, while offered load
++and available service capacity determine queueing.
+--- a/paper/sections/intro.tex
++++ b/paper/sections/intro.tex
+@@ -4,102 +4,82 @@
+ \section{Introduction}
+ \label{sec:intro}
+ 
+-We study graph-based approximate nearest neighbor search (ANNS) with
+-PQ-guided traversal and full-precision reranking. Traversal selects a bounded candidate set. Full-precision
+-reranking then reads each candidate vector, computes its exact inner product or
+-L2 distance, and returns the nearest results. Established systems expose these vectors according
+-to their cost. DiskANN and its descendants use explicit asynchronous block I/O
+-for SSD-resident vectors \cite{pq,diskann,freshdiskann,pipeann,spann}. CXL-ANNS
+-and Cosmos instead keep the corpus in CXL DRAM, where ordinary
+-\texttt{load}/\texttt{store} accesses have memory-class latency
+-\cite{cxlanns,cosmos,cxl31}. These systems expose storage reads explicitly or rely on a resident
+-DRAM-class tier; their miss paths differ.
++Graph-based approximate nearest neighbor search (ANNS) can use compact
++product-quantization (PQ) codes to select candidates before reranking them
++with full-precision vectors~\cite{pq,diskann}. The graph and PQ metadata can
++fit in Host DRAM even when the larger vector corpus requires another tier.
++Our goal is to improve serving throughput at a given recall when those
++vectors reside on Flash.
+ 
+-CXL-ANNS already combines host caching, speculative graph prefetching, and
+-device-side distance computation; Cosmos and Clone further exploit computation
++Existing systems organize this work around their storage interface.
++SSD-resident ANNS uses asynchronous block reads, caching, and pipelining to
++overlap search with I/O~\cite{diskann,freshdiskann,pipeann,spann}.
++Compute Express Link (CXL) systems instead exploit a DRAM-class tier:
++CXL-ANNS combines host caching, speculative graph prefetching, and
++endpoint distance computation; Cosmos and Clone further exploit computation
+ inside CXL memory devices~\cite{cxlanns,cosmos,clone}.
+-Our contribution is the scheduling boundary for Flash-backed vector reads:
+-after PQ traversal fixes the candidates, before exact reranking consumes them.
++These systems establish prefetching, data placement, and query concurrency
++as useful techniques. The question here is how to coordinate them when
++memory-semantic vector access can require a Flash read.
+ 
+-Flash-backed CXL memory breaks this correspondence. In the target hierarchy, the full
+-vector corpus resides on CXL SSD behind a bounded CXL-DRAM page cache; the graph,
+-PQ codes, query state, and reranking buffers remain in Host DRAM. A
+-CXL-DRAM page-cache miss triggers a CXL-SSD read that fills the cache with the
+-nonresident vector page. A vector
+-\texttt{load} is therefore no longer a reliable indication of its cost: the
+-same instruction may hit in CXL DRAM or require a CXL-SSD read
++In the target Flash-backed CXL hierarchy, the full-precision corpus resides
++behind a bounded CXL-DRAM page cache, while graph metadata, PQ codes, query
++state, and reranking buffers remain in Host DRAM
+ \cite{cxlssd,skybyte,fromblocktobyte,cmmh}.
++A cache hit supplies a vector page from DRAM; a miss first fetches it from
++Flash. The address-space abstraction therefore leaves the runtime with a
++data-readiness problem: when should it request vector pages, and when can
++the computation consuming them run?
+ \input{figs/fig_intro_position}
+ 
+-For a query $q$, PQ-guided graph traversal in \sys{} reads the graph and PQ codes
+-from Host DRAM and freezes the top-$L$ identifiers as the committed candidate
+-set $C_q$. The runtime maps $C_q$ to the required vector pages $P_q$. A page
+-already in CXL DRAM is copied into a Host DRAM reranking buffer; a missing page
+-is first fetched from CXL SSD and then copied into that buffer. This
+-post-commit candidate-vector fetching includes the cache lookup and copy into
+-the reranking buffer. Reranking starts only after all pages in $P_q$ reach that
+-buffer. Thus, CXL SSD provides corpus capacity, CXL DRAM captures page reuse,
+-and the Host DRAM reranking buffer provides a predictable input path.
++The timing of these requests creates a tradeoff. Demand fetching knows which
++page is needed, but a miss delays its consumer. Fetching before traversal
++finishes provides lead time, but the final candidates are still unknown.
++Extra coverage can consume substantial bandwidth: in a controlled LAION-10M
++page replay, fetching containing 16\,KiB regions instead of required 4\,KiB
++pages increases backing-NVMe traffic by $4.36\times$
++(Section~\ref{sec:mot-page}). This replay measures the cost of additional
++coverage at fixed useful work. Waiting for final candidates avoids guessing
++that useful work, but leaves one query with only a finite fetch batch.
+ 
+-This path creates a timing problem. Demand fetching is precise but late:
+-in our software backend a backing read takes about $81$--$83\,\mu$s,
+-versus $4$--$7\,\mu$s for a resident software-cache access. Fetching extra
+-graph neighborhoods can waste bandwidth before the final candidates are
+-known. A controlled LAION-10M page replay illustrates this cost: fetching
+-containing 16\,KiB regions instead of required 4\,KiB pages increases
+-backing-NVMe traffic by $4.36\times$ (Section~\ref{sec:mot-page}).
+-Post-commit fetching names the exact useful pages, but leaves one query
+-with only a finite fetch batch. Independent queries provide the overlap.
++\sys{} uses the end of PQ-guided traversal as a \emph{candidate commitment
++boundary}. At this point, the fixed candidates identify every vector page
++that reranking will consume. The runtime passes this complete dependency
++to the fetch and scheduling layers. Reranking becomes eligible only after
++all required pages are present in its Host DRAM buffer, including pages
++copied from the lower-tier cache. This contract connects the search
++decision to request formation and execution readiness; the search algorithm
++and its candidate set remain unchanged.
+ 
+-\sys{} treats the end of graph traversal as the \emph{candidate commitment
+-boundary}, separating
+-graph traversal, candidate commitment, candidate-vector fetching, and
+-reranking. The Wise Prefetcher deduplicates the required pages and coalesces
+-dense adjacent requests; an offline co-use layout improves their useful occupancy.
+-Continuous Batching recovers concurrency across independent queries, allowing
+-one query to traverse or rerank while another waits for its pages. Together,
+-these mechanisms complete CXL-SSD reads during candidate-vector fetching and let
+-reranking execute entirely from Host DRAM.
++Two mechanisms implement this contract. The \emph{Wise Prefetcher}
++deduplicates pages, reuses resident data and worker-local in-flight reads,
++and coalesces dense adjacent requests. An offline co-use layout places
++vectors consumed together on the same or nearby pages. \emph{Continuous
++Batching} schedules committed fetch batches across independent queries,
++so one query can navigate or rerank while another waits for its pages.
++Unlike traversal-time speculative prefetching, request planning uses the
++complete reranking dependency.
+ 
+-The three serving models place the scheduling boundary at different layers.
+-Block-SSD systems expose asynchronous reads directly. Full-corpus CXL-DRAM
+-systems serve ordinary loads from DRAM-class media. \sys{} passes $C_q$ from
+-the graph runtime to the residency and issue layers, which deduplicate and
+-coalesce physical requests and schedule independent queries. Its central
+-contribution is the contract joining application-level commitment, CXL-side
+-page fetching, and Host DRAM reranking (Figure~\ref{fig:intro-position}).
+-Graph traversal supplies $C_q$; candidate-vector fetching resolves $P_q$;
+-the scheduler admits reranking when the host buffer is ready.
++We evaluate \sys{} using a software memory-semantic backend over physical
++NVMe SSDs and a 4\,GiB host-memory page cache on three 10M-vector corpora:
++T2I, YFCC, and LAION. At matched recall and equal search-thread count,
++\sys{} delivers $1.83$--$2.45\times$ the throughput of Optimized Demand on
++the same hierarchy, using additional active-query slots and copy workers.
++A same-host comparison with PipeANN on separate storage shows a
++workload-dependent outcome: \sys{} leads on T2I and high-recall YFCC, while
++PipeANN leads on LAION and lower-recall YFCC. Mechanism experiments,
++backing-NVMe counters, and a separate open-loop load sweep characterize
++the sources and limits of these gains.
+ 
+-We evaluate \sys{} using a software memory-semantic backend over 3.84\,TB
+-of physical NVMe storage, with a 4\,GiB host-memory page cache, on the T2I,
+-YFCC, and LAION 10M-vector corpora. This setup exercises the proposed
+-hierarchy's scheduling semantics; physical CXL.mem SSD performance remains
+-to be qualified. At matched recall and equal search-thread count,
+-throughput improves by $1.83$--$2.45\times$ over Optimized Demand on the same
+-hierarchy. On T2I, \sys{} provides $2.0\times$ the throughput of a
+-same-machine PipeANN path at comparable mean latency; the relative result is
+-workload-dependent across the three corpora. Separate ablations examine commitment, I/O coalescing, and cross-query
+-scheduling. We report software-cache sensitivity and backing-NVMe read
+-counters, and distinguish the readiness invariant from unmeasured total
+-host stalls.
++This paper makes two contributions:
++\begin{enumerate}
++  \item \textbf{A runtime organized around committed vector dependencies.}
++  \sys{} joins candidate selection, page-fetch planning, and host-buffer
++  readiness, with the Wise Prefetcher and Continuous Batching providing
++  request efficiency and concurrency across queries.
+ 
+-This paper makes three contributions:
+-\begin{enumerate}
+-  \item \textbf{Identifying an ANNS fetch-scheduling problem.}
+-  Given the known storage-scale cost of a Flash miss, we show how late candidate
+-  discovery and finite per-query work constrain precision, timeliness, and
+-  concurrency. Demand access, traversal-time speculation, and a single
+-  committed query expose different parts of this tradeoff.
+-
+-  \item \textbf{Candidate commitment.}
+-  \sys{} freezes $C_q$. It fetches the required pages into Host DRAM and
+-  schedules committed work across independent queries. This makes CXL-SSD
+-  reads an explicit stage between graph traversal and reranking.
+-
+-  \item \textbf{A software implementation over physical Flash storage.}
+-  On three 10M-vector corpora, \sys{} improves matched-recall throughput over
+-  Optimized Demand by $1.83$--$2.45\times$ at equal search-thread count. We report
+-  cache sensitivity and backing-NVMe reads, along with a same-host,
+-  separate-storage comparison against PipeANN's explicit block-I/O path.
++  \item \textbf{A software implementation and evaluation.}
++  We measure end-to-end and mechanism performance, data movement,
++  cache sensitivity, and service
++  behavior under load, with explicit search-quality and resource conditions.
+ \end{enumerate}
+--- /dev/null
++++ b/paper/tools/plot_load.py
+@@ -0,0 +1,77 @@
++#!/usr/bin/env python3
++"""Render the separate open-loop campaign from frozen CSVs; no experiment runs."""
++
++import argparse
++import csv
++from pathlib import Path
++import re
++
++import matplotlib
++
++matplotlib.use("Agg")
++import matplotlib.pyplot as plt
++
++
++ROOT = Path(__file__).resolve().parents[1]
++DATASETS = {"t2i10m": "T2I-10M", "yfcc10m": "YFCC-10M", "laion10m": "LAION-10M"}
++
++
++def render(csv_path, out_dir):
++    with csv_path.open(newline="") as src:
++        rows = [row for row in csv.DictReader(src) if row["kind"] == "load"]
++    if len(rows) != 45:
++        raise ValueError("Expected 45 frozen load marks, including every offered rate")
++    system_name = re.search(r"\\newcommand\{\\sys\}\{([^}]+)\}",
++                            (ROOT / "macros.tex").read_text()).group(1)
++    styles = {
++        "wise-only": ("Per-thread pipelines", "#777777", "s", "--"),
++        "pipeann": ("PipeANN", "#222222", "^", ":"),
++        "flashanns": (system_name, "#0072B2", "o", "-"),
++    }
++    style = {"font.family": "DejaVu Serif", "font.size": 9,
++             "axes.labelsize": 9, "axes.titlesize": 10,
++             "xtick.labelsize": 8, "ytick.labelsize": 8,
++             "legend.fontsize": 9, "pdf.fonttype": 42, "ps.fonttype": 42,
++             "axes.spines.top": False, "axes.spines.right": False}
++    with plt.rc_context(style):
++        fig, axes = plt.subplots(1, 3, figsize=(7, 2.45))
++        for ax, (dataset, title) in zip(axes, DATASETS.items()):
++            for system, (label, color, marker, line) in styles.items():
++                group = sorted((row for row in rows
++                                if row["dataset"] == dataset and row["system"] == system),
++                               key=lambda row: float(row["offered_qps"]))
++                if len(group) != 5 or [float(r["rate_fraction"]) for r in group] != [0.25, 0.5, 0.75, 1.0, 1.25]:
++                    raise ValueError(f"Incomplete offered-rate sweep: {dataset}, {system}")
++                x = [float(r["qps_median"]) for r in group]
++                y = [float(r["latency_p99_ms_median"]) for r in group]
++                lower = [v - float(r["latency_p99_ms_ci_low"]) for v, r in zip(y, group)]
++                upper = [float(r["latency_p99_ms_ci_high"]) - v for v, r in zip(y, group)]
++                ax.errorbar(x, y, yerr=(lower, upper), label=label,
++                            color=color, marker=marker, linestyle=line,
++                            markersize=3.5, linewidth=1.1, capsize=1.5, elinewidth=0.7)
++            ax.set_yscale("log")
++            ax.set_xlabel("Achieved throughput (QPS)")
++            ax.set_ylabel("P99 latency (ms)")
++            ax.set_title(title, loc="left")
++            ax.grid(axis="y", color=".9", linewidth=0.5)
++            ax.set_axisbelow(True)
++        handles, labels = axes[0].get_legend_handles_labels()
++        fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False,
++                   bbox_to_anchor=(0.5, 1.01))
++        fig.subplots_adjust(left=0.07, right=0.99, bottom=0.19, top=0.76, wspace=0.48)
++        out_dir.mkdir(parents=True, exist_ok=True)
++        fig.savefig(out_dir / "load-tail-latency.pdf", metadata={
++            "Author": "", "Title": "Open-loop service curves",
++            "Creator": "Frozen CSV renderer", "CreationDate": None, "ModDate": None})
++        fig.savefig(out_dir / "load-tail-latency.png", dpi=180)
++        plt.close(fig)
++    print("Rendered all 45 open-loop marks from the separate frozen campaign.")
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--csv", type=Path,
++                        default=ROOT / "evaluation_workspace/data/supplemental-two-figures.csv")
++    parser.add_argument("--out-dir", type=Path, default=ROOT / "figs")
++    args = parser.parse_args()
++    render(args.csv, args.out_dir)

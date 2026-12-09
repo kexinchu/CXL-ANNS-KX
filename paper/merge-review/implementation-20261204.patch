@@ -1,0 +1,240 @@
+--- a/paper/sections/impl.tex
++++ b/paper/sections/impl.tex
+@@ -4,36 +4,51 @@
+ \section{Implementation}
+ \label{sec:impl}
+ 
+-\sys{} is a C++17 userspace runtime over a Flash-backed, memory-semantic
+-address space. The reported experiments use \texttt{vmem\_sw} through
+-\texttt{/dev/vmem0}, with two physical 1.92\,TB Dell CD8P NVMe SSDs,
+-2\,MiB striping, and a 4\,GiB software-managed page cache in host memory.
+-A separate RAM storage region also holds part of the data, as described
+-in Section~\ref{sec:mot-setup}. Host DRAM stores the graph, 64-byte PQ
+-codes, ID-to-slot map, query state, and reranking buffers. The run records
+-identify the backend as \texttt{software}; the results measure the runtime
+-and its cache and copy costs, not a physical CXL.mem data path.
++\sys{} is a C++17 userspace runtime. Search workers execute traversal
++and reranking, while a shared copy pool handles backend reads. The
++evaluated prototype uses the \texttt{vmem\_sw} software backend; it does
++not exercise a physical CXL.mem data path.
+ 
+-For each query, the host builds one PQ lookup table and completes beam
+-search without reading full-precision vectors. It maps the retained
+-candidates $C_q$ to unique 4\,KiB pages using the offline slot map.
+-Each fetch batch selects at most $B=1{,}024$ new pages before coalescing.
+-The coalescer admits a dense min-to-max span of at most 32 pages with
+-density at least 0.5. The backend resolves software-cache hits and SSD
+-misses after request submission.
++\paragraph{Backend and data placement.}
++Host DRAM holds the graph, PQ codes, and ID-to-slot map. Full-precision
++vectors are accessed through an image mapped from \texttt{/dev/vmem0}.
++The backend supplies pages from its host-memory software cache or backing
++storage, which includes NVMe SSDs and a separate RAM region. The slot map
++translates candidate identifiers into offsets in the mapped image.
+ 
+-A shared copy-worker pool fills transfer buffers. The evaluated mode
+-disables direct installation by copy workers: the owning search worker
+-installs pages into its reranking buffer, checks
+-Equation~\ref{eq:score-hide}, and ranks without installing other pages.
+-This keeps vector pointers valid during the rank loop. Exact inner-product
+-or L2-distance computation reads only Host DRAM. Runtime counters
+-separately record reranking-buffer reads, software-cache hits, and
+-backing-SSD reads.
++\paragraph{Page fetching.}
++Each fetch batch selects at most $B=1{,}024$ new 4\,KiB pages before
++coalescing. The runtime divides the resulting requests into copy tasks
++of at most 32 pages. This task size controls work distribution across
++copy workers; the extent limit in Section~\ref{sec:design-materialize}
++instead controls which extra pages coalescing may include. Before
++submitting the tasks, the runtime allocates a transfer buffer for the
++batch and touches each destination page to fault in the storage before
++the backend writes into it. Each task passes logical page offsets and
++destination pointers to a batch-read \texttt{ioctl}. If that interface
++cannot serve the request, the task attempts backend prefetching and
++copies from the mapped image.
+ 
+-Continuous Batching uses the scheduling and retry rules of
+-Sections~\ref{sec:design-schedule} and~\ref{sec:design-buffer}.
+-In the measured configuration,
+-each search worker has $S=2$ query slots and the service-wide fetch-batch
+-budget is $Q_{\max}=T$. This permits one query to traverse or rerank
+-while another waits for pages.
++\paragraph{Worker state and completion.}
++Each search worker keeps its query slots, pending-batch records, and
++reranking buffer in a private context. After filling its assigned pages,
++a copy task publishes per-page completion flags with release stores.
++The owning search worker reads these flags with acquire loads before
++installing pages into its reranking buffer. The same flags determine
++whether all copies in a batch have finished, allowing the owner to
++return its submission allowance. Transfer storage is reclaimed only
++after the owner installs all pages in the batch. This implements the separate
++completion and storage lifetimes in Section~\ref{sec:design-buffer}.
++
++\paragraph{Configuration and instrumentation.}
++The runtime exposes query-slot count, fetch-batch budget, and copy-worker
++count as separate controls. The primary configuration disables both
++direct installation by copy workers and direct scoring from the backend
++cache, so reranking reads the owner's Host DRAM buffer.
++Section~\ref{sec:eval-setup} lists the thread counts, buffer allocations,
++and storage settings. Runtime counters record submitted logical
++pages and the sources of reranking reads. The experiment driver
++separately samples OS block-device counters before and after each run
++to obtain reads reaching the backing NVMe SSDs. A fetched page can come
++from the software cache or RAM region, so runtime page-fetch counts do
++not measure SSD traffic.
+--- a/paper/sections/design.tex
++++ b/paper/sections/design.tex
+@@ -213,21 +213,24 @@
+ query needs no new batch; a query reusing in-flight pages still waits
+ for them to be installed.
+ 
+-The budget tracks a submitted fetch batch until its pages have been
+-installed and the batch is retired. Each batch may contain several
+-copy-worker tasks. Retiring a batch releases its submission allowance
+-even if the query has not yet reranked. Query slots, fetch-batch
++The budget counts a submitted fetch batch until its search worker
++observes that all copies in the batch have completed. A batch may contain
++several copy-worker tasks. Returning its submission allowance does not
++require page installation or query completion. Query slots, fetch-batch
+ accounting, and hardware queue depth therefore have different meanings
+ and lifetimes. The budget is a configured admission policy; it does not
+ measure device utilization.
+ 
+ \paragraph{Processing completions.}
+ Algorithm~\ref{alg:schedule} shows one scheduling pass. A worker first
+-installs completed transfers and retires completed batches. It then
+-prioritizes pending submissions when the budget permits, followed by
+-new traversals in empty slots and reranking of covered queries. A new
++installs completed pages and reclaims transfer storage for fully installed
++batches. It then checks copy completions to return submission allowances.
++These are separate checks: copies can finish between installation and
++the budget update. The worker prioritizes pending submissions when the
++budget permits, followed by new traversals in empty slots and reranking
++of covered queries. A new
+ traversal ends with an attempt to submit its reads. This ordering starts
+-pending fetches before selecting more computation. Completion updates
++pending fetches before selecting more computation. Installation updates
+ page availability, while the readiness condition determines whether a
+ waiting query can enter reranking.
+ 
+@@ -246,7 +249,8 @@
+   \label{alg:schedule}
+   \begin{algorithmic}[1]
+     \Require worker's query slots and private reranking buffer
+-    \State Install completed pages; retire completed fetch batches
++    \State Install completed pages; reclaim consumed transfer buffers
++    \State Return allowances for batches whose copies have completed
+     \If{a pending submission $q$ exists and budget permits}
+       \State Try submitting $q$ using Algorithm~\ref{alg:materialize}
+     \ElsIf{a query slot is free and another query is available}
+@@ -272,12 +276,14 @@
+   \resizebox{0.98\columnwidth}{!}{\input{sections/fig_design_cont}}
+   \caption{Illustrative schedule with two query slots per worker and a
+     fetch-batch budget of two; Q0 and Q1 use one worker, and Q2 uses
+-    another. Q1 waits for its owner to install completed pages, while Q2
+-    waits for a batch to retire.}
++    another. Q1 waits for its owner to process completed copies. Q2
++    waits for Q0's owner to observe copy completion and return its
++    submission allowance.}
+   \Description{Three query lanes show graph traversal, candidate-vector
+     fetching, and reranking across two workers. Q1 waits for its owner to
+-    install completed pages; Q2 waits for submission capacity. Fetch-batch
+-    accounting includes Q1's completed but uninstalled transfers.
++    install completed pages; Q2 waits for submission capacity. Q1's batch
++    remains counted while its owner reranks Q0 and has not yet processed
++    Q1's completion. Installation is not a condition for returning an allowance.
+     Durations are illustrative.}
+   \label{fig:design-pipe}
+ \end{figure}
+@@ -298,9 +304,11 @@
+ processes these completions and copies the pages into its reranking
+ buffer. Thus, copy workers can continue fetching for other queries
+ without changing the pages currently used by the search worker.
+-Once a batch's pages have been installed, the runtime can retire the
+-batch and release its transfer storage and submission allowance.
+-The associated query still occupies its query slot until it finishes.
++Once all pages in a batch have been installed, the runtime reclaims its
++transfer storage. This storage lifetime is separate from the submission
++allowance, which is returned when the owner observes copy completion
++(Section~\ref{sec:design-schedule}). The associated query still occupies
++its query slot until it finishes.
+ 
+ Before reranking, the search worker rechecks
+ $P_q\subseteq\mathcal{R}_H$. In the evaluated mode, it performs no
+--- a/paper/sections/fig_design_cont.tex
++++ b/paper/sections/fig_design_cont.tex
+@@ -17,8 +17,8 @@
+   \node[anchor=east, font=\scriptsize\bfseries] at (0.42,2.55) {Q0};
+   \node[anchor=east, font=\scriptsize\bfseries] at (0.42,1.85) {Q1};
+   \node[anchor=east, font=\scriptsize\bfseries] at (0.42,1.15) {Q2};
+-  \node[anchor=west, font=\scriptsize] at (0.50,0.65)
+-    {Fetch batches not yet retired; $Q_{\max}=2$};
++  \node[anchor=west, font=\scriptsize] at (0.50,0.75)
++    {Fetch batches charged to the budget; $Q_{\max}=2$};
+ 
+   \node[nav] at (0.50,2.55) {Traverse};
+   \node[mat] at (1.60,2.55) {Fetch pages};
+@@ -42,7 +42,7 @@
+     \node[font=\scriptsize] at (\x,0.34) {\n};
+ 
+   \node[anchor=west,font=\scriptsize] at (0.50,-0.20)
+-    {Owner: waits for page installation};
++    {Owner: waits for completion processing and installation};
+   \node[anchor=west,font=\scriptsize] at (0.50,-0.54)
+     {Budget: waits for fetch admission};
+ \end{tikzpicture}
+--- a/paper/sections/eval.tex
++++ b/paper/sections/eval.tex
+@@ -36,7 +36,8 @@
+     \toprule
+     Item & Configuration \\
+     \midrule
+-    Host & Reported Xeon 6 6710E; eight 128\,MiB reranking windows plus transfer buffers \\
++    Host & Reported Xeon 6 6710E \\
++    Buffer mappings & Eight 128\,MiB worker reranking buffers, one initial 128\,MiB buffer, and transfer buffers \\
+     Memory-semantic backend & \texttt{vmem\_sw}; 4\,GiB host-memory page cache unless Figure~\ref{fig:eval-robustness} varies it \\
+     Flash backing & Two physical 1.92\,TB CD8P NVMe SSDs (3.84\,TB total); 2\,MiB striping \\
+     Corpora & T2I-10M, YFCC-10M, and LAION-10M \\
+@@ -66,13 +67,16 @@
+ 
+ Unless a figure states otherwise, each mark is the median of five runs and error bars show a 95\% confidence interval.
+ For cold runs, we clear the \texttt{vmem\_sw} page cache and Host DRAM reranking and transfer buffers before timing.
+-The retained records capture device-cache and buffer allocations but not
++The buffer capacities in Table~\ref{tab:setup} describe memory mappings,
++not measured resident memory.
++The retained records capture software-cache and buffer allocations but not
+ installed host DRAM or a total host-memory cap; this is not a
+ capacity-normalized comparison. The internal systems share the search index and query order. All internal
+ ablations preserve the committed candidate set for each query. $T$ denotes
+-worker threads, not active queries: at $T{=}8$, \sys{} uses two slots per
+-worker (at most 16 active queries), while Demand and PipeANN use eight
+-active queries. The effective fetch-batch cap is $Q_{\max}=8$. \sys{} also uses 16 shared
++worker threads, not active queries: in the primary configuration at
++$T{=}8$, \sys{} uses two slots per worker (at most 16 active queries),
++while Demand and PipeANN use eight
++active queries. The configured fetch-batch budget is $Q_{\max}=8$. \sys{} also uses 16 shared
+ copy workers; Demand allocates one copy worker per search thread but its
+ demand path fetches synchronously. Thus this is an equal-search-thread
+ comparison, not an equal-total-worker or equal-active-query experiment.
+--- a/paper/sections/discussion.tex
++++ b/paper/sections/discussion.tex
+@@ -16,8 +16,8 @@
+ A query may wait for candidate-vector fetching before $P_q\subseteq\mathcal{R}_H$.
+ Cross-query scheduling covers this interval only when independent work exists;
+ a cold query or sparse arrivals can still expose Flash latency. Smaller caches
+-and less page reuse can increase the fetch footprint. The optional $Q_{\max}$ admission bound gives no latency guarantee across
+-arbitrary arrival rates. The evaluated configuration uses $Q_{\max}=T$.
++and less page reuse can increase the fetch footprint. The $Q_{\max}$ admission budget gives no latency guarantee across
++arbitrary arrival rates. The primary configuration uses $Q_{\max}=T$.
+ The open-loop curves in Section~\ref{sec:eval-load} show how throughput
+ saturates and queueing grows as offered load exceeds service capacity.
+ 
+@@ -31,7 +31,7 @@
+ \paragraph{Scale and sharing.}
+ The Flash evaluation covers three 10M-vector corpora on one server despite
+ 3.84\,TB of physical capacity. Larger indexes and multiple tenants can introduce
+-cache interference and unfairness. The optional admission bound provides neither tenant-level cache isolation
++cache interference and unfairness. The admission budget provides neither tenant-level cache isolation
+ nor I/O guarantees; shared-device
+ policies and sustained contention remain future work.
+ 

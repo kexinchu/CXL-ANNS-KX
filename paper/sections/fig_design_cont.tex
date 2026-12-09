@@ -1,52 +1,48 @@
 \begin{tikzpicture}[
-  x=0.92cm,y=0.92cm,
-  font=\small,
-  lane/.style={font=\bfseries,anchor=east},
-  stage/.style={draw=black!65,thick,rounded corners=1.5pt,
-                minimum height=0.78cm,align=center,font=\small},
-  nav/.style={stage,fill=blue!12},
-  materialize/.style={stage,fill=orange!18,draw=orange!75!black},
-  rank/.style={stage,fill=green!14,draw=green!55!black},
-  flow/.style={->,thick,draw=black!65}
+  font=\footnotesize,
+  x=1cm, y=1cm,
+  box/.style={draw, thick, minimum height=0.46cm, inner sep=1pt,
+              align=center, font=\footnotesize, anchor=west},
+  nav/.style={box, fill=black!8, minimum width=1.10cm},
+  mat/.style={box, fill=black!25, minimum width=2.85cm},
+  rnk/.style={box, fill=black!4, minimum width=1.10cm},
+  held/.style={box, densely dashed, fill=white, font=\scriptsize},
 ]
-  \draw[->,black!60] (1.20,4.95)--(16.30,4.95)
-    node[anchor=west,font=\footnotesize] {time};
-  \node[font=\small\bfseries,blue!65!black] at (5.05,5.42)
-    {Q1 navigation covers Q0's materialization wait};
-  \draw[<->,thick,blue!65!black] (3.55,5.12)--(6.55,5.12);
+  \draw[->] (0.50,3.22) -- (8.40,3.22);
+  \node[anchor=south east,font=\scriptsize] at (8.40,3.22) {time};
+  \draw[<->, thick] (4.80,3.08) -- (5.55,3.08);
+  \node[font=\scriptsize] at (4.45,3.62)
+    {Q1's pages arrive while Q0 reranks};
 
-  \node[lane] at (0.95,4.05) {Q0};
-  \node[lane] at (0.95,2.85) {Q1};
-  \node[lane] at (0.95,1.65) {Q2};
-  \foreach \y in {4.05,2.85,1.65}
-    \draw[black!13] (1.20,\y-0.52)--(16.10,\y-0.52);
+  \node[anchor=east, font=\scriptsize\bfseries] at (0.42,2.55) {Q0};
+  \node[anchor=east, font=\scriptsize\bfseries] at (0.42,1.85) {Q1};
+  \node[anchor=east, font=\scriptsize\bfseries] at (0.42,1.15) {Q2};
+  \node[anchor=west, font=\scriptsize] at (0.50,0.75)
+    {Fetch batches charged to the budget; $Q_{\max}=2$};
 
-  \node[nav,minimum width=2.20cm] (q0n) at (2.35,4.05)
-    {PQ navigate\\commit $C_L^0$};
-  \node[materialize,minimum width=2.90cm] (q0m) at (5.10,4.05)
-    {materialize\\Q0 pages};
-  \node[rank,minimum width=2.00cm] (q0r) at (7.75,4.05)
-    {exact rerank};
-  \draw[flow] (q0n)--(q0m); \draw[flow] (q0m)--(q0r);
+  \node[nav] at (0.50,2.55) {Traverse};
+  \node[mat] at (1.60,2.55) {Fetch pages};
+  \node[rnk] at (4.45,2.55) {Rerank};
 
-  \node[nav,minimum width=2.20cm] (q1n) at (5.05,2.85)
-    {PQ navigate\\commit $C_L^1$};
-  \node[materialize,minimum width=2.90cm] (q1m) at (7.80,2.85)
-    {materialize\\Q1 pages};
-  \node[rank,minimum width=2.00cm] (q1r) at (10.45,2.85)
-    {exact rerank};
-  \draw[flow] (q1n)--(q1m); \draw[flow] (q1m)--(q1r);
+  \node[nav] at (1.60,1.85) {Traverse};
+  \node[mat,minimum width=2.10cm] at (2.70,1.85) {Fetch pages};
+  \node[held,minimum width=0.75cm] at (4.80,1.85) {Owner};
+  \node[rnk] at (5.55,1.85) {Rerank};
 
-  \node[nav,minimum width=2.20cm] (q2n) at (7.75,1.65)
-    {PQ navigate\\commit $C_L^2$};
-  \node[materialize,minimum width=2.90cm] (q2m) at (10.50,1.65)
-    {materialize\\Q2 pages};
-  \node[rank,minimum width=2.00cm] (q2r) at (13.15,1.65)
-    {exact rerank};
-  \draw[flow] (q2n)--(q2m); \draw[flow] (q2m)--(q2r);
+  \node[nav] at (2.50,1.15) {Traverse};
+  \node[held,minimum width=0.85cm] at (3.60,1.15) {Budget};
+  \node[mat] at (4.45,1.15) {Fetch pages};
+  \node[rnk] at (7.30,1.15) {Rerank};
 
-  \node[draw=orange!75!black,thick,rounded corners=1.5pt,fill=orange!6,
-        minimum width=11.9cm,minimum height=0.62cm,font=\small]
-    at (8.25,0.35)
-    {shared bounded Flash issue budget: committed waves only; admit when capacity becomes available};
+  \draw[black!40] (0.50,0.12) rectangle (8.40,0.56);
+  \fill[black!18] (1.60,0.12) rectangle (2.70,0.56);
+  \fill[black!35] (2.70,0.12) rectangle (5.55,0.56);
+  \fill[black!18] (5.55,0.12) rectangle (7.30,0.56);
+  \foreach \x/\n in {1.05/0,2.15/1,4.125/2,6.425/1,7.85/0}
+    \node[font=\scriptsize] at (\x,0.34) {\n};
+
+  \node[anchor=west,font=\scriptsize] at (0.50,-0.20)
+    {Owner: waits for completion processing and installation};
+  \node[anchor=west,font=\scriptsize] at (0.50,-0.54)
+    {Budget: waits for fetch admission};
 \end{tikzpicture}

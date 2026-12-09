@@ -1,0 +1,661 @@
+{
+  "method": "Derived array payloads and configured/mapped capacities; not measured resident memory",
+  "new_experiments": false,
+  "corpus_count": 10000000,
+  "payload_bytes": {
+    "graph": 1280000000,
+    "pq_codes_excluding_file_header": 640000000,
+    "three_uint32_id_slot_maps": 120000000,
+    "sum_of_these_arrays": 2040000000
+  },
+  "mapping_reason": "Historical Placement has id_to_slot and slot_to_id; search_beam additionally loads id_map, each uint32[N].",
+  "source_revision": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e",
+  "historical_source_sha256": {
+    "serving/placement.hpp": "fdb9e2f0c2bdf1c80ade41a46938a4fae07b1ab63745272554e171e5e606a517",
+    "serving/search_beam.cpp": "cc2593e41ada4127663a2e0480c50247dbbebd012edbccb6c683b2dcffa60b9e"
+  },
+  "manifests": [
+    {
+      "dataset": "t2i10m",
+      "manifest_sha256": "5a39314422f6ee293916b9ee0d589ece92470cfbe41efa0df5f7d6a640c964c4",
+      "count": 10000000,
+      "artifacts": {
+        "graph": {
+          "bytes": 1280000000,
+          "recorded_sha256": "eb4502be7b42d1db37735e4dd8dcfc656ec197ef27fbcf2b0d5ee59f3b389f2e"
+        },
+        "pq64_codes": {
+          "bytes": 640000008,
+          "recorded_sha256": "5695c5676e583a9bb18a0663b3c593515e32a2d38bdfc7003a55986c893efd9c"
+        },
+        "id_map": {
+          "bytes": 40000000,
+          "recorded_sha256": "a45e755e800338a00e758deeae719ece822e2465402f1066468fb597fa13da15"
+        },
+        "slot_map": {
+          "bytes": 40000000,
+          "recorded_sha256": "805f9e4f0cb5ec486b75a8a7c9d574b034bbd7348b94228b6316d0ae225be3ac"
+        }
+      }
+    },
+    {
+      "dataset": "yfcc10m",
+      "manifest_sha256": "a892ae9b8752f44c5813e3b170a1839141f17c52adb1013860fbbc6e3ed0487c",
+      "count": 10000000,
+      "artifacts": {
+        "graph": {
+          "bytes": 1280000000,
+          "recorded_sha256": "292e83ff31eceedfcc115ba5b4c531c8a2e476f0b5f2f839bc8f6bb471b3acae"
+        },
+        "pq64_codes": {
+          "bytes": 640000008,
+          "recorded_sha256": "f3680aaa936ebceda28c0f1d5927311c7ebc76705b061aacd2d18f815a089e59"
+        },
+        "id_map": {
+          "bytes": 40000000,
+          "recorded_sha256": "8a966ce88ca6210619d99704f93a981eaa59665c5033711826783c127ff88c01"
+        },
+        "slot_map": {
+          "bytes": 40000000,
+          "recorded_sha256": "99e31e3e5519e2c07e4cbcb22d5c9ab76ec63ead6bdffd6f4c64d04ffb2fdd9b"
+        }
+      }
+    },
+    {
+      "dataset": "laion10m",
+      "manifest_sha256": "5e90a2392fdf9baca703a7d0fb8fe3de94db47c337908de507409b5c604d96f6",
+      "count": 10000000,
+      "artifacts": {
+        "graph": {
+          "bytes": 1280000000,
+          "recorded_sha256": "0365485073a535490dcedd77a88c569e9f416d059feb00045fc1d3695d26539a"
+        },
+        "pq64_codes": {
+          "bytes": 640000008,
+          "recorded_sha256": "0d170220eac756815b29aa5f2374905a15317771a4a55c578aeb717e89f6f098"
+        },
+        "id_map": {
+          "bytes": 40000000,
+          "recorded_sha256": "8a966ce88ca6210619d99704f93a981eaa59665c5033711826783c127ff88c01"
+        },
+        "slot_map": {
+          "bytes": 40000000,
+          "recorded_sha256": "5e7de93747f52a925e9f4faa7ece1fc759a3a8c818ce8bf4bf00dca3cbad20fc"
+        }
+      }
+    }
+  ],
+  "records": [
+    {
+      "run_id": "t2i10m-q2-L400-r0-cold-demand-4ad7-c3ef",
+      "record_sha256": "edf14a34762dbb6fb83a2b36e82466cf6a25f06c62cf22863fb6de9973757832",
+      "stdout_sha256": "3434148db6e0709ef7b98d622ac3a5f9a0203df123efcb44ff86cfedb8b1c01d",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r1-cold-demand-4ad7-c3ef",
+      "record_sha256": "0de41f276dedc33cede7fcfbaef39cd8534fba441e67afaf59bd13195e164cff",
+      "stdout_sha256": "fc1b1e19295168543a44afc9010df82d1e2eac0ffabef86fd8707d94e7dfa9fc",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r2-cold-demand-4ad7-c3ef",
+      "record_sha256": "34f798ed822a92536b88ae0458343c032c37c390379e47a8c978046af7e22249",
+      "stdout_sha256": "a0f1aa7dabedbc283e469546fd3dc82210a2111b0688b77fd8e2179be6094c98",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r3-cold-demand-4ad7-c3ef",
+      "record_sha256": "9c783eb2d918d3d3a66a10781e5fa73a3528a7921cd7e3016c8bfb72a99536bb",
+      "stdout_sha256": "2ae58088b644350d5ccbdc2af8485185ebf52a7a090fb6ad476c149370b41048",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r4-cold-demand-4ad7-c3ef",
+      "record_sha256": "ac93194aacd493a5fd9900e4de9a6e91b23042d9f702eede8231575d550ec13f",
+      "stdout_sha256": "2fb3e756dbf88a00931e44ee95d4fedf43173080fec92d243ee4f0f0b08f1f55",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r0-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "c48c0889dc59a58f5a4a93429bc635aa2ffb646d4c0deeea4a896d3ad605bd9a",
+      "stdout_sha256": "7ebc105f6d9b2a8ce4e10c9cce880d1640f821dba957ba95d78231db870f6da5",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r1-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "cf3bf2d4b0b48b92946597d834d6f491bea569591cc1f120e1b91e95a38d5903",
+      "stdout_sha256": "0faa45fd93e57685484c97069baadeabaf5e9ac08b952b32c86c34174c7ec650",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r2-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "a6381319472ee8708001b65d6eaee094454c8543b9318093286e006e9c93ac1c",
+      "stdout_sha256": "67398ef7be55f3afd5d76d672b771281a5957078786981e448bacb3eb8c6a91d",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r3-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "c1c0d483b2d04724e29d9f5dec39cded1f53b8c0bb8fbdd7cfb8b5093b7e72bb",
+      "stdout_sha256": "ae9ee4cc10d22a0eb331440074c247837e4458076c5842bf01038db231c151c8",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "t2i10m-q2-L400-r4-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "ab858b433a042a5bb5a9f20c43c3af7b8beb9a6cc4a9894475394d1c8eb7b6fb",
+      "stdout_sha256": "c77ecd3bac4d67f36bc73f415a4a5c9b9b7d025595f8d86a93e18890e078ab0d",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r0-cold-demand-4ad7-c3ef",
+      "record_sha256": "03f4c295cbbc0a730d95b16a0d7879d7d2485ae31a17e4d3bbfdddfde6784e5c",
+      "stdout_sha256": "6dc77a14af541ce95fff224567c8d177518ad49073b095463287d1d7413d0b99",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r1-cold-demand-4ad7-c3ef",
+      "record_sha256": "57382691219cc2ead5d16938c268e0be1be084a3a5ddcaa4eaa7bcce6837d9bd",
+      "stdout_sha256": "1776f78f9a4bb23133439c4f729768a8920685228834b8dd2df63f80aa78dc81",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r2-cold-demand-4ad7-c3ef",
+      "record_sha256": "52d7f98654c54f7d7f64a0b6185a8eb7df2719c2dc2ee4618c8fd806d416489a",
+      "stdout_sha256": "013ac88250c348e39273f015ea42138a5ca1972bf42f2bde4c1abd0e1fb4d1a8",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r3-cold-demand-4ad7-c3ef",
+      "record_sha256": "eb411f0b75ae283f7d6462039ea1ab8c9f2982a576aa624eb54c6e5682b48e89",
+      "stdout_sha256": "48ee8019cab4cf41cd2e6c5a9e5f518dbe52ad8bfd9873244be4efcb904714e1",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r4-cold-demand-4ad7-c3ef",
+      "record_sha256": "fa7d301b8fa121e25b87565287d4ddc8ce33129e898aa9dec60fe2a15dc59ed5",
+      "stdout_sha256": "2443cec866c4e4a511072e603aeedc307852fa3ad3edd09d68f14256d163bfd1",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r0-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "8a552d5e8016923f1d42114bf38f4d045ff44ba9fe15b3650c38e33281334264",
+      "stdout_sha256": "c2e57dee8dc2bbe21dd49acfc1af720f12cc9e165502a3fb5e8f1291c90438ee",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r1-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "be53ee9f444016bc0f9d082d13bdd2b0602947e2a9b07610f2e9b80a1a9ff200",
+      "stdout_sha256": "09e05b39c2ec553d4cfde403f575ce84129eeca8c8318329d454ddfe906a55d3",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r2-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "d136f5d43bf6f4e208e4d4c4c9cda4170a6bc2d19fbd97cf31732415bfb08464",
+      "stdout_sha256": "f53e0cf1313e2718e91c96a2bd383a3125aabc5f2c1b707a8544162f0cb17643",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r3-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "f52ec91dc4983ddff1bc0c0fad7908849616b18263f3b169b4bc9b7657618199",
+      "stdout_sha256": "2f3bab365ab133cc422be66caf2b673dc1fab2e315e25ba40ada38c5249415f5",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "yfcc10m-q2-L50-r4-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "33488ea953caf1b187208ecb8da46ab7ba38c80ec1f6f7bb45b1eecf7c0fccbf",
+      "stdout_sha256": "1918d6c5c63bc982f121854c756e690dc37d7c6e9d760da6b01ad7f92879df65",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "be7524c282fc03720a0f987ffc1d9b89533b752e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r0-cold-demand-4ad7-c3ef",
+      "record_sha256": "a34803eed200a5aaea4abaa8cbfc3ac45490955eec43ac8fb616dc6d39c30179",
+      "stdout_sha256": "918cb511d22a7053ac666b869579adc6559c8bea44373cf6c3de75b1b0790e14",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r1-cold-demand-4ad7-c3ef",
+      "record_sha256": "61909c1a8fb9398bbd64fdcc0ef1443f6060e741a0ffe4c7f34d66a877d0b294",
+      "stdout_sha256": "82efcecbb871f0dd3b712e3fe46731b7ef1df36c3b24885ca17a7670de23895f",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r2-cold-demand-4ad7-c3ef",
+      "record_sha256": "f6a65dbf9bd2c40cf05ba97f07dc45c3e60338c0e183574d43ba6e0ed20cc2a7",
+      "stdout_sha256": "bf83ba1282a1715cd92ba0234d4507c66371f42bf07ac2690317e1b9fdac71e0",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r3-cold-demand-4ad7-c3ef",
+      "record_sha256": "30c38b9af4d6efce6be7de864c6597002f9f5a5bfe5cc9234453cacf543d3c9d",
+      "stdout_sha256": "3194a58803b861e46c4985b5ae6745eba2e2319066141b968e1ded301fe1b828",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r4-cold-demand-4ad7-c3ef",
+      "record_sha256": "3b6752310f689ef98bad0b4313f25236cdfa6b47769e19fcefdd0ee3a8de80ba",
+      "stdout_sha256": "a9ce5af26118b9381122735c6978a313edd694f2aa53b1584e12ef46037e5ee5",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r0-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "5b642155334558dc43550adad5fc2ea550d3c825496e0ff9e230db7b2827fae2",
+      "stdout_sha256": "2a855bbcfb3e714d842e0d9c96e0cb2e039bd3e9dd824e7ace0b1e7f2568bb33",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r1-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "1594f4f670ca6ebc3e3379e47869baa2f8f58d2c793e39a812000b262a6853df",
+      "stdout_sha256": "188e54d03753eec9334902847d18780a629e1fb8e69b28ffaba67a2464752b70",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r2-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "ea8f8ffce1a99a28eb4de163183da823c5543e729f282965745c990b03330efe",
+      "stdout_sha256": "bf8300e142daf24cde3bebe795efe576098777720eb42ee5b17d3841ab2533f8",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r3-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "d0323366502b7cf541679f3f7d130d84cc967d1f7ce2860b2abf634631e631eb",
+      "stdout_sha256": "b8d5a14b09a107eee1165e225b9bff808515d184bd99905362120cf066f59db0",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    },
+    {
+      "run_id": "laion10m-q2-L400-r4-cold-flashanns-4ad7-c3ef",
+      "record_sha256": "c22c40889097c6d0fa22432b58616e5dfcfa323d88ebc21fde66fa6adae11f74",
+      "stdout_sha256": "cb0776c052c773729c75f9f30aed1c4e769c1498fdebc353d4808162cd36a0ae",
+      "mapped_reranking_buffers": [
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728,
+        134217728
+      ],
+      "cache_capacity": 4294967296,
+      "ram_logical_capacity": 30064771072,
+      "source_git": "e0fc076f7f03e7c1c1dec1bcd0a1332e88ff509e"
+    }
+  ],
+  "scope": "Existing manifest sizes and recorded artifact hashes; multi-gigabyte artifacts not rehashed in this edit. No total RSS/PSS or total-host budget result. Auxiliary arrays, transfer storage, cache occupancy and loading peaks require separate accounting."
+}

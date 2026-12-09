@@ -1,5 +1,21 @@
 # FlashANNS Evaluation figure workspace
 
+## Use in the merged OSDI manuscript
+
+The active manuscript is `../main.tex` and uses the anonymous alias
+**CommitANN**. Historical CSV identifiers remain unchanged. The OSDI baseline
+already uses the eligible primary marks in `../evidence/evaluation.csv`;
+this workspace is their source, not an additional independent experiment.
+The separate open-loop campaign is now included through
+`../tools/plot_load.py`. Its 45 marks remain separate from the primary sweep.
+
+For the figures compiled into the merged manuscript, run `make figures` from
+the paper directory. This reads only the bundled aggregate CSVs. The
+`regenerate.sh` workflow below reproduces historical handoff figures, including
+legacy labels and excluded wait counters; those figures do not supersede the
+selected OSDI plots. `data/quality-notes.md` is an earlier campaign snapshot;
+the frozen supplemental contract and OSDI evidence ledger govern the selection.
+
 This directory is a compact, editable handoff for the Evaluation figures. It
 contains the complete eight-figure paper contract, including the
 original-layout Demand control on all three datasets.
@@ -17,7 +33,7 @@ accepted-evidence root. The corresponding provenance map is
 | T2I frontier | `figures/current/frontier-t2i.*` | q2, T2I |
 | YFCC frontier | `figures/current/frontier-yfcc.*` | q2, YFCC |
 | LAION frontier | `figures/current/frontier-laion.*` | q2, LAION |
-| Wise Prefetcher | `figures/current/wise-ablation.*` | q3_t1, T2I; physical NAND counters |
+| Wise Prefetcher | `figures/current/wise-ablation.*` | q3_t1, T2I; OS block-device counters |
 | Continuous batching | `figures/current/batching-ablation.*` | q3_t8, all datasets |
 | Hide / robustness | `figures/current/hide-robustness.*` | q4_hide, q4_cold_warm, q4_cache |
 | Open-loop tail latency | `figures/supplemental/load-tail-latency.*` | q3_load, all datasets |
@@ -39,20 +55,22 @@ T2I PipeANN uses its recall-matched `L=2400`, while the internal systems use
 `L=400`.
 
 The frozen `extent_use_pct` and `scored_vec_B` counters are zero and are not
-used. Host-window requests are not called NAND misses. Physical traffic uses
-`nand_read_bytes` and `nand_read_commands`; read amplification is physical
-NAND bytes divided by `slots_scored * dimension * element_bytes`. The updated
-Wise figure likewise uses physical NAND commands/bytes rather than the invalid
-extent counter. In the current aggregate, the legacy
-`nand_mib_per_query` alias is also derived from physical `nand_read_bytes`.
+used. Host-window requests are not NAND misses. The legacy fields
+`nand_read_bytes` and `nand_read_commands` contain OS block-device read-byte
+and completed-read deltas, not SSD-internal NAND telemetry or controller
+command counts. Read amplification divides these backing-NVMe bytes by
+`slots_scored * dimension * element_bytes`. The legacy `nand_mib_per_query`
+alias is derived from the same byte counter. CSV field names are preserved
+for provenance; the merged manuscript uses the corrected metric names.
 
 ## Original-layout Demand frontier
 
 The current aggregate includes 18 original-layout Demand marks: six $L$
 values on each of T2I-10M, YFCC-10M, and LAION-10M. Each mark has five accepted
 10,000-query repetitions, for 90 runs total. Consequently all three frontier
-PDFs are four-system figures and isolate graph/vector extent placement from
-prefetching and continuous batching.
+PDFs are four-system figures and compare vector placement separately from
+prefetching and continuous batching. The placement pair uses different
+executables, so it is not a qualified single-variable binary ablation.
 
 The older `t2i-original-layout.*`, `original-layout-complete-marks.*`,
 `original-layout-incomplete-runs.csv`, and partial-preview directories are

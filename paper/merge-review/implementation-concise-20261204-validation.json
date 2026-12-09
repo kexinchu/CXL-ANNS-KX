@@ -1,0 +1,43 @@
+{
+  "pages_before": 16,
+  "pages_after": 16,
+  "locations": {
+    "implementation": [
+      8
+    ],
+    "evaluation": [
+      8
+    ],
+    "metrics": [
+      9
+    ],
+    "references": [
+      13
+    ]
+  },
+  "overfull": 0,
+  "underfull": 11,
+  "unresolved": [],
+  "changed_manuscript_files": [
+    "sections/eval.tex",
+    "sections/impl.tex"
+  ],
+  "unchanged_monitored_files": 80,
+  "first_7_pages_pixel_identical": true,
+  "snapshot": "/tmp/flashanns-impl-concise-20261204-7fcnqga3",
+  "pdf_sha256": "19114e4ad88d52946b2019d215e20fd2c6d25c61c530759d953e720a350f9aaf",
+  "texcount": {
+    "before": 409,
+    "after": 250
+  },
+  "build_command": "make",
+  "build_exit_code": 0,
+  "source_sha256": {
+    "sections/eval.tex": "ee50cca42a5b7c20accb426a1807d24063e870fbd32d5dbf088d4577eaf76372",
+    "sections/impl.tex": "a7f08630fa1acfa8246dca5e875caf1e5da020c67d9ca29ce4d727a433ab508e"
+  },
+  "visually_reviewed_pages": [
+    8,
+    9
+  ]
+}

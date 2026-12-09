@@ -1,26 +1,12 @@
-% =============================================================================
-% §8 Discussion / Limitations
-% =============================================================================
-\section{Discussion and Limitations}
+\section{Limitations}
 \label{sec:discuss}
 
-\paragraph{Proxy versus product.}
-The measured path is FPGA \texttt{nvmex} plus \texttt{vmem\_sw}, not a shipping CXL.mem SSD; the FPGA BAR is not the evaluated window.
-Shared FAM and one-copy provisioning are likewise unmeasured; device IOPS would remain shared.
+\paragraph{Backend and deployment scope.}
+The evaluation focuses on three 10M-vector datasets on a single server; native Flash-backed CXL.mem devices, direct CXL-DRAM reranking, and larger-scale indexes remain future work. The current admission limit targets single-tenant serving; multi-tenant cache isolation and I/O isolation under sustained contention are left to future work.
 
-\paragraph{Hide is the service contract, not a fallback.}
-A usable service means exact scoring reads resident bytes (\texttt{score\_from\_window}${}=100\%$) and \texttt{crit\_wait\_ns} is DRAM-class.
-Graph/PQ live in host DRAM; after candidate commitment, wise prefetch materializes the rerank pages and continuous issue schedules those batches across queries.
-A window miss while scoring is a hide failure we close, not a reason to shrink the claim.
+\paragraph{Load and tail behavior.}
+\looseness=-1
+Because cross-query scheduling hides fetch latency only when independent work is available, cold queries or sparse arrivals can still expose Flash read latency before $P_q \subseteq \mathcal{R}_H$ is satisfied. Furthermore, the fetch-batch admission limit ($Q_{\max}=T$) bounds concurrency rather than enforcing strict tail-latency targets under overload (Section~\ref{sec:eval-load}). Adding load-aware admission control and mitigating rare extreme-tail delays beyond P99 remain future work.
 
-\paragraph{Block-path comparison.}
-PQ navigation plus deep \texttt{aio} avoids most full-precision reads.
-\sys{} also uses PQ navigation, but materializes a committed FP rerank set through a load/store hierarchy rather than issuing traversal records through block I/O.
-We therefore compare matched-recall frontiers and resource costs rather than
-normalizing against an unmatched all-DRAM run. Remaining costs include Flash
-materialization and proxy copying under a cache lock; scaling beyond the fixed
-budget and removing that copy are engineering questions, not scheduling claims.
-
-\paragraph{What would change our mind.}
-If HPS makes the FPGA BAR a coherent miss window, we re-measure hide there and keep the same counters.
-If hide counters never leave NAND-class wait, contribution~3 shrinks to ``overlap vs.\ demand'' and the intro must not say the host is unaware of CXL-SSD.
+\paragraph{Static indexes and offline placement.}
+Our current prototype uses static Vamana/PQ-64 indexes and learns the co-use layout offline. Supporting online updates requires coordinating changes across the graph, ID-to-slot map, and caches while preserving reranking readiness~\cite{freshdiskann,spfresh,odinann}. Similarly, workload shifts can weaken offline co-use locality; measuring index construction, repacking, and online adaptation costs is left to future work.

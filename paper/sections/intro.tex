@@ -1,136 +1,24 @@
 % =============================================================================
-% §1 Introduction --- five-block Rapid Review (ASPLOS).
-% P1 why graph ANNS + new tier + scoped first
-% P2 DiskANN vs CXL-ANNS (two taxes) + why this service
-% P3 C1 cliff / C2 unwise prefetch / C3 single-query QD
-% P4 D0 placement + wise prefetcher + continuous batching
-% P5 contributions
+% §1 Introduction --- execution-boundary narrative.
 % =============================================================================
 \section{Introduction}
 \label{sec:intro}
 
-Graph-based approximate nearest neighbor search (ANNS) is a production serving primitive: a query walks a proximity graph and scores neighbors until a beam budget is spent.
-At billions of vectors the full-precision embeddings no longer fit in host DRAM, even when the more compact graph and PQ metadata do, so the vector payload must live behind another tier.
-CXL makes that tier addressable with \texttt{load}/\texttt{store}.
-When the whole corpus fits in CXL-DRAM, prior systems already offer a usable service---CXL-ANNS and Cosmos~\cite{cxlanns,cosmos} never stall on flash.
-This paper is about the next device.
-Flash-backed CXL memory exposes Flash capacity through a bounded CXL-DRAM page cache on a CXL.mem-style address space~\cite{skybyte,fromblocktobyte,cmmh,cxl31}.
-A query host may keep a still smaller software cache, but a miss in the CXL-DRAM cache costs tens of microseconds because it fills from Flash.
-To our knowledge, \sys{} is the first \emph{graph-ANNS serving runtime} that operates directly over an SSD-backed CXL address space and enforces \emph{score hide}.
-The host computes from its small cache or from a CXL-DRAM-cache hit; no scoring access may trigger or wait for a Flash fill.
-We do not claim the first CXL-DRAM ANNS, the first CXL-SSD attached to a vector database, or a product CXL.mem SSD.
+Vector search finds items similar to a query for applications such as recommendation and retrieval-augmented generation (RAG)~\cite{clone}. Graph-based approximate nearest neighbor search (ANNS) reduces search work by allowing approximate results~\cite{hnsw,nsg}. As vector collections grow, storing all full-precision vectors in Host DRAM becomes costly and can exceed a query host's memory capacity~\cite{diskann,spann}. Our goal is to store these full-precision vectors in device-side Flash, leaving Host DRAM for search metadata and query buffers.
 
-Two published lines each solve one side of the capacity--latency tension and tax the other (Figure~\ref{fig:intro-position}).
-DiskANN~\cite{diskann,freshdiskann} and pipelined descendants such as PipeANN~\cite{pipeann} are excellent \emph{block-SSD} ANNS: PQ navigation, sector layout, and asynchronous I/O hide NAND behind a per-host cache.
-Their serving unit remains CPU $+$ DRAM working set $+$ a local SSD index.
-Scaling the service across hosts commonly replicates or shards the flash-resident index.
-They hide \emph{block I/O}, not a memory-semantic hierarchy with two managed cache levels.
-CXL-ANNS and Cosmos put the graph and embeddings in a CXL-DRAM pool.
-Search never sees flash, but the cold tail $D-H$ is priced at DRAM~\cite{bauhaus,secondtier}.
-We build a third service because neither line is the right contract for flash-backed CXL memory: full-precision vectors should stay Flash-priced, compact search information should guide movement from host DRAM, and the runtime must hide Flash fills from the scoring instruction.
-Multi-host one-copy under Shared FAM is a deployment path we do not evaluate (\S\ref{sec:background}).
+Existing systems scale ANNS beyond host memory using solid-state drives (SSDs) or Compute Express Link (CXL) DRAM (Figure~\ref{fig:intro-position}a). SSD-based systems issue explicit block reads to Flash: DiskANN searches an SSD-resident graph, SPANN uses an in-memory index to select vector groups on SSD~\cite{diskann,spann}, Starling reorganizes graph layout to improve page utilization~\cite{starling}, and PipeANN pipelines asynchronous reads during traversal to balance early reads against extra I/O~\cite{pipeann}. Because these systems couple search to block I/O, they rely on explicit storage scheduling or speculative reads during traversal. A second class exposes device DRAM through a memory interface: CXL-ANNS combines graph caching, prefetching, and endpoint distance computation~\cite{cxlanns}; Cosmos offloads graph traversal to the device~\cite{cosmos}; and Clone batches queries and coordinates placement across devices~\cite{clone}. Although these CXL systems expand memory and move computation closer to data, they still hold the dataset in costly DRAM.
 
-\begin{figure*}[t]
-  \centering
-  \resizebox{\textwidth}{!}{%
-  \begin{tikzpicture}[
-      font=\scriptsize,
-      every node/.style={align=center},
-      slab/.style={draw, thick, inner sep=3pt, minimum height=1.15cm,
-                   text width=4.55cm},
-      host/.style={slab, fill=black!4},
-      hot/.style={slab, fill=black!8},
-      store/.style={slab, fill=black!14},
-    ]
-    \def\xa{0}
-    \def\xb{5.85}
-    \def\xc{11.7}
-    \def\yh{3.05}
-    \def\ym{1.70}
-    \def\ys{0.35}
+\input{figs/fig_intro_position}
 
-    \node[font=\footnotesize\bfseries] at (\xa+2.4,4.00) {(a) DiskANN / PipeANN};
-    \node[font=\footnotesize\bfseries] at (\xb+2.4,4.00) {(b) CXL-ANNS / Cosmos};
-    \node[font=\footnotesize\bfseries] at (\xc+2.4,4.00) {(c) \sys{} on CXL-SSD};
+Flash-backed CXL memory instead lets ANNS store full-precision vectors in Flash behind a memory interface, using a bounded device DRAM cache to serve resident pages~\cite{cxlssd,skybyte,fromblocktobyte,cmmh}. However, a cache miss still triggers a Flash read (Figure~\ref{fig:intro-position}b). Two-stage ANNS confines these Flash reads to reranking by keeping the graph and compact product-quantization (PQ) codes in Host DRAM to select candidates before computing full-precision distances~\cite{pq,fusionanns}. Even so, scheduling the Flash reads for reranking poses a core tradeoff. Fetching missing pages on demand stalls reranking, as a cache miss is $11.3$--$20.4\times$ slower than a cache hit across our evaluated datasets. Fetching early or at coarser granularity overlaps I/O with traversal but transfers unused pages: on LAION-10M, reading the 16\,KiB regions containing the required 4\,KiB pages generates $4.36\times$ as much backing-NVMe traffic as fetching only the required pages (Section~\ref{sec:mot-page}). Waiting until traversal fixes the final candidates identifies the exact required pages, but leaves a single query with an effective NVMe queue depth of only $0.98$, far below the device saturation depth of $974$.
 
-    \node[host] (aH) at (\xa+2.4,\yh) {Host CPU\\PQ + per-host node cache};
-    \node[host] (bH) at (\xb+2.4,\yh) {Host CPU\\walk never touches NAND};
-    \node[host] (cH) at (\xc+2.4,\yh) {Host CPU + DRAM\\adjacency + PQ + query state};
+Our key observation is that \textbf{final candidates identify all vectors needed for reranking without speculation, while independent queries can supply the concurrency needed to hide the fetch wait}. Based on this observation, we present \sys{}, a graph-ANNS runtime that manages this tradeoff over Flash-backed CXL memory. \sys{} keeps the graph and PQ codes in Host DRAM and admits reranking only once every required page reaches a Host DRAM buffer. To cut redundant transfers and small reads, a \textbf{fetch organizer} deduplicates required pages, reuses buffered or in-flight data, and coalesces dense page ranges, supported by offline co-accessed vector placement. Meanwhile, \textbf{Continuous Batching} executes traversal or reranking for independent queries while a waiting query's reads complete. These mechanisms preserve the search algorithm and its final candidate set.
 
-    \node[hot] (aM) at (\xa+2.4,\ym) {Hot path: async block I/O\\hide NAND behind \texttt{aio} / PQ};
-    \node[hot] (bM) at (\xb+2.4,\ym) {Hot path: CXL.mem hit\\full corpus already in DRAM};
-    \node[hot] (cW) at (\xc+2.4,\ym) {4\,GiB CXL-DRAM page cache\\full-precision vector pages};
-
-    \node[store] (aC) at (\xa+2.4,\ys) {Local NVMe: graph + vectors $D$\\Scale-out: replicate or shard};
-    \node[store] (bC) at (\xb+2.4,\ys) {CXL-DRAM pool: graph + vectors $D$\\cold tail priced as DRAM};
-    \node[store] (cC) at (\xc+2.4,\ys) {Dual Flash SSDs\\full-precision vectors $D$};
-
-    \draw[->, thick] (aH) -- (aM);
-    \draw[->, thick] (aM) -- (aC);
-    \draw[->, thick] (bH) -- (bM);
-    \draw[->, thick] (bM) -- (bC);
-    \draw[<->, thick] (cH) -- (cW) node[midway, right, inner sep=2pt] {load/store};
-    \draw[<-, thick, densely dashed] (cW) -- (cC)
-      node[midway, right, inner sep=2pt] {fill};
-
-    \node at (\xa+2.4,-0.62) {Tax: replicate or shard $D$};
-    \node at (\xb+2.4,-0.62) {Tax: $D$ priced as DRAM};
-    \node at (\xc+2.4,-0.62) {Tax: two caches + Flash-fill cliff};
-  \end{tikzpicture}}
-  \caption{Two published deployments and the third point this paper serves.
-    Flash-backed CXL memory is the \emph{opportunity}: Flash-priced $D$, a 4\,GiB CXL-DRAM page cache, and a small host cache.
-    \sys{} is the \emph{runtime}: a wise prefetcher plus continuous batching so scoring does not wait on NAND.
-    Host DRAM holds search information; the two lower tiers cache and store the full-precision payload.
-    Shared FAM is not a measured link.}
-  \Description{Three-column comparison. (a) Block-SSD ANNS keeps graph and
-    vectors on a local NVMe and hides block I/O, at a replication tax.
-    (b) CXL-DRAM ANNS places the full corpus in a DRAM-priced pool and has
-    no flash miss. (c) FlashANNS uses a small host cache over a 4\,GiB
-    CXL-DRAM vector-page cache while adjacency and PQ codes stay in host
-    DRAM and full-precision vectors remain on dual Flash SSDs; dashed
-    Flash fills are kept off the scoring path.}
-  \label{fig:intro-position}
-\end{figure*}
-
-Making that service real is hard because the device is not slightly slow DRAM and not a DiskANN SSD.
-Three hardware--search interactions break conventional designs~(\S\ref{sec:motivation}).
-\emph{(C1)~The miss cliff.}
-A CXL-DRAM-cache hit is a DRAM-class access; on our measured path, a Flash fill takes about
-$89\,\mu$s, or $130$--$320\times$ the latency of a CXL-DRAM item load.
-Graph walk multiplies the tax by hops $\times$ degree, so treating the composed hierarchy as uniform mmap'd memory makes search miss-bound.
-\emph{(C2)~Prefetch must be wise.}
-Neighbor IDs are not sequential.
-OS-style page admission and synchronous 2-hop prefetch bring records the walk will not use, pollute the 4\,GiB cache, and can drop QPS by $3$--$5\times$.
-Wrong pages cost more than a missed page.
-\emph{(C3)~One query cannot fill the device.}
-After host-side PQ navigation commits a rerank set, one query cannot rerank until that set's missing vector pages are materialized.
-The query exposes one finite Flash wave and then waits, leaving device parallelism unused even when bandwidth remains.
-That dependency is local to the query: bounded cross-query overlap can cover its wait with another query's navigation, materialization, or reranking, but cannot remove the single query's materialization dependency.
-
-\sys{} is a runtime for those three constraints, not a new graph index.
-A placement premise comes first: host DRAM holds graph adjacency and compact PQ codes, while full-precision vectors remain in the Flash-backed address space behind a bounded CXL-DRAM page cache.
-The first mechanism is a \emph{wise prefetcher}.
-After PQ navigation commits the rerank candidates, it maps only their missing full-precision vectors to unique pages and issues those pages before exact scoring.
-An offline co-use-aware layout, online page deduplication, and density-bounded coalescing increase the fraction of each transferred page that reranking actually consumes; the prefetcher neither walks a speculative 2-hop neighborhood nor scores unused siblings to inflate utilization.
-The second mechanism is \emph{continuous batching}.
-It overlaps one query's committed-page materialization with navigation or reranking from other queries, sustaining bounded Flash parallelism without changing per-query search semantics.
-Prefetch and batching may trigger Flash fills; the scoring thread may access the host cache or CXL-DRAM, but may not trigger or wait for Flash.
-We call that split \emph{score hide}.
-The stronger contract---\emph{query hide}, no wait for a fill on the timed path---is not a result we claim.
-Our evaluation therefore reports host-cache hits, CXL-DRAM hits, score-triggered Flash fills, and critical-path Flash wait before reporting iso-recall throughput.
-We do not use a full-corpus all-DRAM upper bound; absolute performance, matched-recall baselines, and the hide counters carry the evaluation.
-
-This paper makes four contributions:
+This paper makes three contributions:
 \begin{enumerate}
-  \item \textbf{A third serving point, scoped.}
-    We place graph ANNS on a three-tier host-cache/CXL-DRAM-cache/Flash hierarchy and separate the \emph{opportunity} (Flash-priced $D$) from the \emph{system} (hide Flash fills from scoring).
-    We do not claim the first CXL-DRAM ANNS or an evaluated Shared-FAM deployment~(\S\ref{sec:background}).
-  \item \textbf{Why naive CXL-SSD ANNS fails.}
-    We measure the miss cliff, unwise page/prefetch admission, and single-query queue collapse, and we turn those negatives into design constraints~(\S\ref{sec:motivation}).
-  \item \textbf{A wise prefetcher plus continuous batching.}
-    The prefetcher waits for candidate commitment, fetches only missing rerank-vector pages, and shapes them for high useful-page occupancy; batching overlaps those precise materialization waves with independent work from other queries under bounded concurrency.
-    Score hide requires zero score-triggered Flash fills and zero Flash wait during exact scoring~(\S\ref{sec:design}, \S\ref{sec:impl}).
-  \item \textbf{An iso-recall evaluation of hide, not just QPS.}
-    We report the three-level hit/fill breakdown and critical-path Flash wait before iso-recall latency and throughput.
-    Same-machine PipeANN is a named block-I/O comparison, not a hidden bar~(\S\ref{sec:eval}).
+  \item We characterize the scheduling tradeoff of two-stage graph ANNS over Flash-backed CXL memory and observe that final candidates bound reranking pages while independent queries can cover the fetch wait.
+
+  \item We design \sys{} to coordinate page fetching and query execution over Flash-backed CXL memory without altering search decisions (Section~\ref{sec:design}). It combines co-accessed vector placement, a \textbf{fetch organizer}, and \textbf{Continuous Batching} to decouple page transfers from reranking and sustain device concurrency.
+
+  \item We implement and evaluate \sys{} on three 10M-vector datasets using an FPGA-emulated CXL device backed by physical NVMe SSDs. At matched recall and equal search-thread count, using more active-query slots and copy workers, \sys{} achieves $1.83$--$2.45\times$ the throughput of synchronous demand fetching, and reaches $2.0\times$ PipeANN's throughput on T2I-10M near Recall@10 $0.92$.
 \end{enumerate}

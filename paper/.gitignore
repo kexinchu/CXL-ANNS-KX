@@ -7,3 +7,11 @@
 *.out
 main.pdf
 __pycache__/
+
+# third-party paper copies and stray stubs
+hnsw.pdf
+hnsw.txt
+spann.pdf
+spann.txt
+diskann*.pdf
+supplementary.pdf
