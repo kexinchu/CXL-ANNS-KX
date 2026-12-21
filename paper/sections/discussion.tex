@@ -2,7 +2,8 @@
 \label{sec:discuss}
 
 \paragraph{Backend and deployment scope.}
-The evaluation focuses on three 10M-vector datasets on a single server; native Flash-backed CXL.mem devices, direct CXL-DRAM reranking, and larger-scale indexes remain future work. The current admission limit targets single-tenant serving; multi-tenant cache isolation and I/O isolation under sustained contention are left to future work.
+The evaluation focuses on three 10M-vector datasets on a single server; native Flash-backed CXL.mem devices, direct CXL-DRAM reranking, and larger-scale indexes remain future work. The emulated device's cache is 732 lines of cache policy in the backing store, standing in for the device DRAM cache, so device-internal caching is approximated in software. The current admission limit targets single-tenant serving; multi-tenant cache isolation and I/O isolation under sustained contention are left to future work.
+% TODO(E1): when the access-surface A/B lands, insert here: "Both access surfaces of the emulated device are measured end to end (Section~\ref{sec:eval-placement});" before the native-devices sentence.
 
 \paragraph{Load and tail behavior.}
 \looseness=-1

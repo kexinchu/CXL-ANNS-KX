@@ -64,6 +64,13 @@ $1.92$\,TB NVMe SSDs; the earlier submission described a $32$\,GiB physical CXL-
 physical CXL-SSD tier.
 A $4$\,GiB host-side page cache emulates the device DRAM cache, and cache misses issue $4$\,KiB
 reads through NVMe queues held by the FPGA (Table~2).
+The emulated device provides none of the class's device-side features: the device cache is a
+host-side page cache, and the runtime neither manages nor directs the interleaved Host DRAM
+region. The prototype's transfer machinery therefore exists because the device cannot yet own it;
+on a native Flash-backed CXL device it moves into the device.
+% TODO(freeze): when E1/E2/E3 land, add here: "The revision additionally evaluates both access
+% surfaces of the emulated device end to end and runs the same scheduling contract over a minimal
+% block-I/O backend on the identical media, reporting whichever interface wins."
 Five-run medians with 95\% confidence intervals support $1.83$--$2.45\times$ Demand's throughput at
 identical internal recall across the three 10M-vector corpora.
 The setup separates search threads, active queries, and copy workers, so equal search-thread counts

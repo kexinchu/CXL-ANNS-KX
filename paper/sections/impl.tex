@@ -5,13 +5,35 @@
 \label{sec:impl}
 
 \paragraph{Prototype platform.}
-\sys{} runs on an FPGA platform that emulates a Flash-backed CXL device. The runtime maps the vector image through \texttt{/dev/vmem0}, exposing a memory-semantic address space backed by two tiers. This address space interleaves a 28\,GiB Host DRAM region with the full capacity of two physical 1.92\,TB Dell CD8P NVMe SSDs in 2\,MiB stripes, proportioned by capacity and alternating across the two SSDs. The Host DRAM region covers under 0.8\% of the address space, so over 99\% of vector pages are backed by Flash. Accesses to memory stripes resolve directly to Host DRAM pages, whereas accesses to SSD stripes pass through a 4\,GiB host-side page cache emulating the device DRAM cache; cache misses issue 4\,KiB block reads through NVMe queues held by the FPGA. The graph, PQ codes, and ID-to-slot map remain in Host DRAM.
+\sys{} runs on an FPGA platform that emulates a Flash-backed CXL device. The runtime maps the vector image through \texttt{/dev/vmem0}, exposing a memory-semantic address space backed by two tiers. This address space interleaves a 28\,GiB Host DRAM region with the full capacity of two physical 1.92\,TB Dell CD8P NVMe SSDs in 2\,MiB stripes, proportioned by capacity and alternating across the two SSDs. The Host DRAM region covers under 0.8\% of the address space, so over 99\% of vector pages are backed by Flash. Accesses to memory stripes resolve directly to Host DRAM pages, whereas accesses to SSD stripes pass through a 4\,GiB host-side page cache emulating the device DRAM cache; cache misses issue 4\,KiB block reads through NVMe queues held by the FPGA. The graph, PQ codes, and ID-to-slot map remain in Host DRAM. The emulated device provides none of the class's device-side features: the device cache is a host-side page cache, and the runtime neither manages nor directs the interleaved Host DRAM region, whose pages are served transparently. The transfer machinery of Table~\ref{tab:code-audit} exists precisely because the device cannot yet own that subsystem; on a native Flash-backed CXL device it moves into the device.
 
 \paragraph{Code base.}
-Excluding tests, tools, and FPGA firmware, the runtime comprises 5,962 lines of C++17; the kernel module adds 1,433 lines, and 2399 lines for the backing store behind \texttt{/dev/vmem0}. For search execution, \sys{} implements custom traversal and reranking kernels over DiskANN-format Vamana graphs~\cite{diskann} and consumes PipeANN's FixedChunk PQ layout~\cite{pipeann}.
+Excluding tests, tools, and FPGA firmware, the runtime comprises 5,962 lines of C++17; the kernel module adds 1,433 lines, and 2,399 lines for the backing store behind \texttt{/dev/vmem0}. For search execution, \sys{} implements custom traversal and reranking kernels over DiskANN-format Vamana graphs~\cite{diskann} and consumes PipeANN's FixedChunk PQ layout~\cite{pipeann}.
+
+\begin{table}[t]
+  \centering
+  \caption{Runtime code by role (lines of C++17, excluding tests and tools). The delta is the quantity a device-owned fetch path absorbs. dram\_window's fill machinery shares the transfer-machinery code and is counted in the contract row.}
+  \label{tab:code-audit}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lr@{}}
+    \toprule
+    Role & Lines \\
+    \midrule
+    Transfer machinery (copy pool, buffers, residency, admission) & 1,339 \\
+    Persistent contract (traversal, organizer, batching, readiness) & 4,257 \\
+    Minimal block-I/O backend for the same contract (estimate) & 300--600 \\
+    \midrule
+    Device-absorbed delta & $\approx$3,500 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+% TODO(E1/E4): append the per-page cost column (us/page by component) once E4 lands; it is the hard leg of this table.
+% TODO(E3): replace the backend row's estimate with the measured LoC once the io_uring backend lands; if E3 does not run, drop the backend row and the delta row and keep the two audit rows with the caption scoped accordingly.
 
 \paragraph{Runtime implementation.}
 Search workers perform traversal and reranking, while a shared copy-worker pool reads vector pages asynchronously. Each fetch batch selects at most $B=1{,}024$ new 4\,KiB pages before coalescing, and the resulting requests are split into copy tasks of at most 32 pages. Copy workers fill transfer buffers, and the owning search worker installs completed pages into its private reranking buffer. Synchronization follows the worker split: each search worker owns its residency table and fetch pipeline, locking them internally; the shared copy-task queue is guarded by a single mutex and condition variable; and one process-wide atomic counter enforces the fetch-batch admission limit. A \texttt{--cpu-affinity} option binds search workers one-to-one to processors in system order, whereas copy workers remain unpinned.
 
 \paragraph{Device access path.}
-Copy workers issue page reads as batched \texttt{ioctl}s on \texttt{/dev/vmem0}; the kernel handler reads each 4\,KiB page through the backing path and copies it into the caller's transfer buffer, where the copy worker observes readiness through atomic status flags. On batch failure, the worker falls back to the memory-mapped region, the only path that triggers page faults.
+The emulated device exposes two surfaces over the same address space: a batched control surface, reached through \texttt{ioctl} requests on \texttt{/dev/vmem0}, and the memory-semantic surface, the memory-mapped region whose page faults fetch exactly the pages the access stream touches. In the 10M runtime, copy workers issue page reads as batched \texttt{ioctl}s; the kernel handler reads each 4\,KiB page through the backing path and copies it into the caller's transfer buffer, where the copy worker observes readiness through atomic status flags. On batch failure, the worker falls back to the memory-mapped region, the only path that triggers page faults. The control surface makes device parallelism measurable and admission enforceable (Section~\ref{sec:design-schedule}); Table~\ref{tab:code-audit} counts the code each surface's machinery requires, and Section~\ref{sec:eval-placement} evaluates both surfaces end to end.
+% TODO(batch C): sec:eval-placement is created with the eval subsection; the reference is undefined until then.

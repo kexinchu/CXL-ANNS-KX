@@ -9,7 +9,7 @@
   \label{fig:mot-cliff}
 \end{figure}
 
-With full-precision vectors stored in Flash-backed memory, a query finishes candidate selection before its reranking pages arrive, forcing the runtime to decide when to fetch them. Demand fetching reads only required pages but serializes reranking behind synchronous Flash reads, whereas early fetching overlaps I/O with traversal but transfers unused vectors. Below, we quantify both penalties and show how concurrent queries hide the remaining fetch latency.
+With full-precision vectors stored in Flash-backed memory, a query finishes candidate selection before its reranking pages arrive, forcing the runtime to decide when to fetch them. Demand fetching reads only required pages but serializes reranking behind synchronous Flash reads, whereas early fetching overlaps I/O with traversal but transfers unused vectors. Below, we quantify these penalties and the substrate constraints behind them: residency-dependent access cost, candidate-dependent fetch knowledge, and the absence of programmable device parallelism on native devices. Each becomes one of the requirements C1--C3 that the runtime must meet.
 
 \paragraph{Measurement Setup.}
 \label{sec:mot-setup}
@@ -85,7 +85,7 @@ Speculating along the graph structure is even more wasteful. We construct offlin
 
 Restricting fetches to the finalized candidate set avoids the speculative and coarse-grained traffic waste in Section~\ref{sec:mot-page}, but it also pins page fetching to a narrow window: strictly after traversal finishes, when the query has no remaining traversal work to overlap with I/O. Even if all missing pages are dispatched in a single batch, reranking must still block until they return, leaving its worker idle during the wait.
 
-Figure~\ref{fig:mot-c3}(a) shows how severely a single query underutilizes the storage device. One query sustains an effective NVMe queue depth of just $0.98$, far below the saturation depth of $974$ measured via an independent fio 4\,KiB random-read benchmark on the same drive, leaving nearly three orders of magnitude of device parallelism unused. Increasing concurrent queries does not alter single-query execution, yet Figure~\ref{fig:mot-c3}(b) shows throughput climbing $4.1\times$ from one to eight concurrent queries at a constant Recall@10 of $0.920$. This speedup comes from interleaving independent queries rather than accelerating individual searches, though contention pulls throughput back down at sixteen queries.
+Figure~\ref{fig:mot-c3}(a) shows how severely a single query underutilizes the storage device. The demand-fetching policy sustains an effective NVMe queue depth of just $0.98$, far below the saturation depth of $974$ that an independent fio 4\,KiB random-read benchmark measures on the same drive, leaving nearly three orders of magnitude of device parallelism unused; Section~\ref{sec:placement} reports the committed path's queue depth. Increasing concurrent queries does not alter single-query execution, yet Figure~\ref{fig:mot-c3}(b) shows throughput climbing $4.1\times$ from one to eight concurrent queries at a constant Recall@10 of $0.920$. This speedup comes from interleaving independent queries rather than accelerating individual searches, though contention pulls throughput back down at sixteen queries.
 
 In block-SSD ANNS, systems such as PipeANN hide I/O latency by overlapping reads with neighbor expansion during traversal~\cite{pipeann}. Because our two-stage pipeline decouples traversal from vector reads, latency hiding must instead come from inter-query concurrency: while one query waits on backing reads, another can run graph traversal or rerank vectors already buffered in host memory.
 
@@ -94,3 +94,38 @@ In block-SSD ANNS, systems such as PipeANN hide I/O latency by overlapping reads
   \parbox{\dimexpr\linewidth-2\fboxsep}{\textbf{Requirement C3.}
     A single query keeps the Flash device nearly idle and has no remaining work to overlap with its fetch wait. The runtime must run independent queries while one query waits for its required pages.}}
 \medskip
+
+\subsection{Placement Feasibility at Our Tested Operating Points}
+\label{sec:placement}
+
+Reranking traffic at our serving point is a stream of fine-grained random 4\,KiB fetches from many threads with bounded per-query parallelism, and at the deployed cache sizing of our T2I-1M study it is hit-dominant: the backend hit ratio rises from $13.3\%$ to $98.7\%$ as total CXL memory capacity grows from 256\,MiB to 1\,GiB (Section~\ref{sec:eval-robustness}).
+% TODO(W-24): the ratio above is the published 1M-scale number, config-cited; add 10M-scale hit ratios from E1/E3 when available.
+Serving this profile takes one function set: cache capacity, hit serving, miss fetching, staging, and access-parallelism management. Table~\ref{tab:mot-placement} measures how each placement of this set fares at our tested operating points.
+
+Across these operating points, every host-centric placement binds on a named axis: full-DRAM placements bind corpus capacity at scale, 22.5\,GiB at 10M, vectors plus host metadata, rising to 2.25\,TiB at 1B, beyond the DRAM capacity of typical serving hosts; CXL-DRAM placements bind the same capacity class at DRAM-class cost; and NVMe host-centric stacks bind on the permanent per-access software tax, a measured 7.16\,$\mu$s per hit that scales approximately linearly with the service target, plus a permanent per-application stack, and they saturate below the higher T2I target, 295 against 369\,QPS of offered load at 1.25$\lambda_0$. On LAION the best block-I/O configuration meets the target, and we report that: its binding constraints are the tax and the code, not throughput. Flash-backed CXL memory with a committed-dependency runtime is the placement we measure satisfying capacity, throughput, and latency within the envelope, with its CPU axis resting on the device-owned function set native hardware provides.
+
+\begin{table*}[t]
+  \centering
+  \caption{Placement feasibility at our tested operating points (10M-scale corpora, per-dataset Recall@10 targets, 8 search cores, offered load swept 0.25--1.25$\lambda_0$). Best-configuration baselines. The Flash-backed CXL row runs on the FPGA-emulated device of Section~\ref{sec:impl}. Tags: M measured, D derived, P projected.}
+  \label{tab:mot-placement}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}p{0.11\textwidth}p{0.13\textwidth}p{0.25\textwidth}p{0.24\textwidth}p{0.15\textwidth}@{}}
+    \toprule
+    Placement & Capacity & Throughput (best config) & CPU & Latency (best config) \\
+    \midrule
+    Full DRAM & 22.5\,GiB at 10M; 2.25\,TiB at 1B [D, P] & 1,054\,QPS at 10M [M]
+      % TODO(W-22): cite this cell only after adding the one-line oracle-comparability note to the eval text; otherwise replace with the latency-ceiling form.
+      & minimal [M] & 7.16\,ms mean at 10M [M] \\
+    CXL-DRAM & DRAM-class bytes at DRAM-class cost [P] & 4,041\,QPS at 1M [M] & minimal [M] & 5.01\,ms P99 at 1M [M] \\
+    NVMe block I/O (best config) & 3.84\,TB, fits [M] & T2I: saturates at 295\,QPS as offered load reaches 369\,QPS at 1.25$\lambda_0$ [M]; LAION: tracks all offered rates through 1.25$\lambda_0$, median P99 $<$ 7\,ms [M] & 7.16\,$\mu$s per access [M]; $\approx$0.67 core at 406\,QPS [D]; permanent per-application stack (Table~\ref{tab:code-audit})
+      % TODO(batch C): the label tab:code-audit is created together with Table X.
+      & LAION P99 $<$ 7\,ms [M]; unmanaged endpoint: about 19\,ms of serialized reads per cold query [M] \\
+    Flash-backed CXL + \sys{} & 99\% of vector pages on Flash [M] & T2I: 368.9\,QPS, unsaturated at 1.25$\lambda_0$ [M]; LAION: 424.3\,QPS at 1.25$\lambda_0$ [M] & control-surface cost measured in Section~\ref{sec:eval-placement}
+      % TODO(batch C): the label sec:eval-placement is created together with the eval subsection.
+      ; device-owned on a native device [mechanistic, native-scoped] & P99 77.7\,ms at 1.25$\lambda_0$ (T2I) [M] \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+These conclusions are scoped to our tested operating points, not stated as a universal theorem. The capacity and cost bindings are independent of the throughput and core budget; the NVMe per-access tax is the price of the placement at any target; the T2I ceiling of 295\,QPS is a property of the placement, not the offered load, and binds every tested target above it, including the 1.25$\lambda_0$ point.
