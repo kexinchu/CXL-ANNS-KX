@@ -142,6 +142,8 @@ At $K{=}8$ active queries, post-commitment batch fetching achieves $9.4\%$ highe
 
 Backend read counts show that the $K{=}8$ gain comes from execution organization rather than reading fewer pages. At $K{=}1$, Post-commit fetching issues $17.9\%$ fewer backend reads than Early fetching yet achieves lower throughput because its reads occur after traversal. At $K{=}8$, the two policies differ by less than $0.05\%$ in backend read count, confirming that batching committed pages and overlapping independent queries drives the throughput and tail-latency advantage.
 
+Scoring-dispatch counts show that the four policies also differ in how scoring is dispatched, not only in when reads begin. Five-run medians of runtime records attribute 200 scoring dispatches per query to Demand fetching, one per candidate; 112 to Per-candidate reranking at $K{=}1$ and 32 at $K{=}8$; and one each to Early and Post-commit fetching. The same records show Demand fetching and Per-candidate reranking issue their first score before all required pages are resident in $50{,}000$ of $50{,}000$ measured queries at both values of $K$, whereas Early and Post-commit fetching never score before readiness. Dispatch multiplicity is not free: median per-query scoring CPU rises from 0.297\,ms under Post-commit fetching to 1.384\,ms under Per-candidate reranking at $K{=}8$. In paired per-seed medians, Post-commit fetching delivers $7.9\%$ higher throughput and $16.4\%$ lower P99 across all five seeds; at $K{=}1$ their throughputs differ by less than $1\%$ with mixed per-seed direction, and Post-commit's P99 is $2.7\%$ higher.
+
 \paragraph{Batch fetching.}
 On T2I-10M with one search worker ($T{=}1$) at $L{=}400$, organizing a query's committed reads into a batch for parallel copy workers increases throughput from 35.3 to 90.3\,QPS and lowers P99 latency from 39.8 to 15.1\,ms relative to \emph{Serialized fetching}, which fetches missing pages individually with one copy worker. Here \emph{Post-commit batch} uses the co-use vector layout and combines batch submission with parallel copy workers, whereas the fixed-resource study above isolates submission timing at a fixed copy-worker count. Adding dense-range coalescing, denoted \emph{Coalesced batch}, yields throughput within overlapping 95\% confidence intervals of Post-commit batch on all three 10M datasets, motivating a measurement of physical I/O counts (Figure~\ref{fig:eval-physical}).
 
@@ -191,7 +193,7 @@ Dense-range coalescing reduces completed NVMe block reads by $7.0\%$ on T2I-10M 
   \label{fig:eval-batching}
 \end{figure*}
 
-To isolate cross-worker scheduling from concurrency and copy capacity, we compare \sys{} against \emph{Per-thread pipelines} across $T{=}1$--16 search workers while holding query slots at two per worker and total copy workers at $2T$. Both configurations overlap two queries per search worker, whereas \sys{} shares the copy-worker pool and coordinates fetch admission across workers instead of partitioning copy workers into local pools.
+To isolate cross-worker scheduling from concurrency and copy capacity, we compare \sys{} against \emph{Per-thread pipelines} across $T{=}1$--16 search workers while holding query slots at two per worker and the copy pool at 16 workers. Both configurations overlap two queries per search worker, whereas \sys{} shares the copy-worker pool and coordinates fetch admission across workers instead of partitioning copy workers into local pools.
 
 
 \paragraph{Shared scheduling.}

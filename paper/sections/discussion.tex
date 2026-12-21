@@ -11,3 +11,6 @@ Because cross-query scheduling hides fetch latency only when independent work is
 
 \paragraph{Static indexes and offline placement.}
 Our current prototype uses static Vamana/PQ-64 indexes and learns the co-use layout offline. Supporting online updates requires coordinating changes across the graph, ID-to-slot map, and caches while preserving reranking readiness~\cite{freshdiskann,spfresh,odinann}. Similarly, workload shifts can weaken offline co-use locality; measuring index construction, repacking, and online adaptation costs is left to future work.
+
+\paragraph{Reranking-buffer residency.}
+The readiness recheck in Equation~\eqref{eq:readiness} fits the shared-buffer design: at the primary targets a query holds at most $L{=}400$ candidates spanning at most two adjacent 4\,KiB pages each, so two query slots occupy at most 6.25\,MiB of a worker's 128\,MiB reranking buffer. Reserving required pages at admission is the strongest alternative and the first validation we plan; if replacements prove rare in practice, the recheck explains correctness rather than performance.
