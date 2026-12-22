@@ -4,7 +4,7 @@
 \section{Evaluation}
 \label{sec:eval}
 
-The evaluation answers four questions: how \sys{} compares end-to-end against demand fetching, PipeANN, and a resident CPU+CXL reference (Section~\ref{sec:eval-main}); how post-commitment batching, placement, and coalescing affect fetching efficiency, including against early asynchronous fetching under fixed resources (Section~\ref{sec:eval-ablate}); whether sharing the copy-worker pool and fetch admission outperforms per-thread pipelines (Section~\ref{sec:eval-schedule}); and how offered load and cache capacity shape throughput, tail latency, and response-time stages (Section~\ref{sec:eval-load}).
+The evaluation answers four questions: how \sys{} compares end-to-end against demand fetching, PipeANN, and a resident CPU+CXL reference (Section~\ref{sec:eval-main}); how post-commitment batching, placement, and coalescing affect fetching efficiency, including against early asynchronous fetching under fixed resources (Section~\ref{sec:eval-ablate}); whether sharing the copy-worker pool and fetch admission outperforms per-thread pipelines (Section~\ref{sec:eval-schedule}); and how offered load and cache capacity shape throughput, latency, and response-time stages (Section~\ref{sec:eval-load}).
 
 \subsection{Experimental Setup}
 \label{sec:eval-setup}
@@ -97,7 +97,7 @@ Recall@10 is the fraction of exact top-10 matches returned, averaged over querie
 \end{figure*}
 
 \paragraph{Comparison with demand fetching.}
-\sys{} achieves $1.83$--$2.45\times$ the throughput of Demand at the primary recall targets while preserving identical candidates and recall (Figure~\ref{fig:eval-main}). Under closed-loop execution, mean latency falls on T2I-10M and YFCC-10M and rises slightly on LAION-10M, from 35.0 to 37.8\,ms, tracking the ratio of active queries to throughput.
+\sys{} achieves $1.83$--$2.45\times$ the throughput of Demand at the primary recall targets while preserving identical candidates and recall (Figure~\ref{fig:eval-main}). The two configurations share the same copy-worker budget of 16 and differ in organization: Demand runs one active slot per search worker, submits the selected list after traversal, and waits for all required pages before scoring, whereas \sys{} runs two slots per search worker with a shared copy pool and one-pass scoring; the ratio therefore compares complete configurations. Per completed query, process CPU time over the full command window, including startup and shutdown, does not increase: 36.7 to 28.2\,ms on T2I-10M, 7.6 to 4.2\,ms on YFCC-10M, and 40.1 to 40.0\,ms on LAION-10M. Under closed-loop execution, mean latency falls on T2I-10M and YFCC-10M and rises slightly on LAION-10M, from 35.0 to 37.8\,ms, tracking the ratio of active queries to throughput. Median P99 latency falls on all three datasets, from 46.5 to 35.2, 10.5 to 8.4, and 49.3 to 34.0\,ms, while median P99.9 rises on T2I-10M and LAION-10M, from 126.9 to 225.8 and 205.0 to 272.4\,ms, where exactly eight requests per run ($0.08\%$ of queries) remain unfinished for more than half the query window under \sys{} and none under Demand; Section~\ref{sec:eval-schedule} shows the same pattern under both pool organizations.
 
 \paragraph{Comparison with PipeANN.}
 At the primary recall targets, \sys{} reaches $2.0\times$ the throughput of PipeANN on T2I-10M with lower mean latency, 26.5 versus 27.1\,ms, and higher recall, 0.9293 versus 0.9202, and also leads on YFCC-10M near Recall@10 $0.98$ (Figure~\ref{fig:eval-main}). PipeANN achieves higher throughput at the primary YFCC-10M target and across the overlapping LAION-10M frontier. Although \sys{} reads less backing-NVMe data per query than PipeANN at the primary LAION-10M points, 0.911 versus 1.682\,MiB, PipeANN achieves higher throughput because the two systems differ in search algorithm, data access path, and storage interface. This cross-system comparison therefore identifies the workloads where the full runtime is competitive, whereas Sections~\ref{sec:eval-ablate} and~\ref{sec:eval-schedule} isolate \sys{}'s fetching and scheduling mechanisms on a common backend.
@@ -199,6 +199,8 @@ To isolate cross-worker scheduling from concurrency and copy capacity, we compar
 \paragraph{Shared scheduling.}
 As shown in Figure~\ref{fig:eval-batching}, sharing the copy-worker pool and admission control increases throughput at $T{=}8$ while keeping P99 latency within overlapping 95\% confidence intervals. Specifically, at $T{=}8$, throughput rises by $7.4\%$ on T2I-10M, $2.8\%$ on YFCC-10M, and $3.8\%$ on LAION-10M, while P99 latency increases by $1.6$, $0.3$, and $0.4$\,ms, respectively. Across the full worker sweep, the 95\% confidence intervals separate in \sys{}'s favor at $T{=}4$ on YFCC-10M, $T{=}8$ on all three datasets, and $T{=}16$ on YFCC-10M and LAION-10M, demonstrating that shared transfer capacity yields its clearest throughput gains at moderate-to-high worker counts.
 
+The scheduling comparison also carries measurable process-level costs. Per completed query, process CPU time over the full command window, measured as in Section~\ref{sec:eval-main}, rises from 22.7 to 28.0\,ms on T2I-10M, 4.0 to 4.2\,ms on YFCC-10M, and 31.0 to 39.7\,ms on LAION-10M. The extreme tail is likewise not an artifact of sharing: on T2I-10M and LAION-10M, every run of both configurations leaves exactly eight requests, $0.08\%$ of queries, unfinished for more than half the query window, and these eight requests account for 44--46\% of cumulative response time. The throughput gains of sharing the pool should be read together with its per-query CPU cost.
+
 \subsection{Load and Cache Sensitivity}
 \label{sec:eval-load}
 \label{sec:eval-robustness}
@@ -215,27 +217,30 @@ As shown in Figure~\ref{fig:eval-batching}, sharing the copy-worker pool and adm
   \subfloat[LAION-10M]{%
     \includegraphics[width=0.32\linewidth]{figs/load-tail-latency-laion.pdf}
   }
-  \caption{Open-loop service curves at eight search workers: blue labels give the offered rate as a multiple of $\lambda_0$ (Table~\ref{tab:eval-load}); all five rates are retained, including those that overload a system, and P99 includes queueing.} \Description{Achieved throughput and end-to-end P99 latency for Per-thread pipelines, PipeANN, and CommitANN on T2I, YFCC, and LAION.}
+  \caption{Open-loop throughput with eight search workers and equal memory limits. Each point shows the median of five runs at one of 14 arrival rates. Error bars show 95\% bootstrap confidence intervals.}
+  \Description{Achieved versus offered QPS for PipeANN and \sys{} on three datasets. Both curves follow the diagonal at low load. On each dataset, \sys{} follows it to a higher arrival rate before throughput levels off.}
   \label{fig:eval-load}
 \end{figure*}
 
 \paragraph{Offered load.}
-Under open-loop arrivals, \sys{} sustains the highest tested arrival rate on T2I-10M without saturating, delivering 368.9\,QPS with 77.7\,ms P99 latency at $1.25\lambda_0$, whereas PipeANN saturates at 295.0\,QPS (Figure~\ref{fig:eval-load}). Using eight search workers and identical arrival schedules across five runs of 10K queries, we sweep $0.25$, $0.50$, $0.75$, $1.00$, and $1.25$ times a reference rate $\lambda_0$ set to the slower system's recall-matched closed-loop throughput---PipeANN on T2I-10M and Per-thread pipelines on YFCC-10M and LAION-10M (Table~\ref{tab:eval-load}). On YFCC-10M and LAION-10M, PipeANN tracks all offered rates with median P99 latency below 7\,ms, whereas \sys{} reaches 3008.0 and 424.3\,QPS at $1.25\lambda_0$. Relative to Per-thread pipelines at $\lambda_0$, sharing the copy-worker pool lowers P99 latency on T2I-10M and YFCC-10M while raising it on LAION-10M.
+\sys{} tracks higher arrival rates than PipeANN on all three datasets (Figure~\ref{fig:eval-load}). In this separate experiment, both systems use the same SSD and memory budget (Table~\ref{tab:eval-load}). PipeANN uses an in-memory navigation graph. The NVMe variant of \sys{} uses 4-bit residuals to select vectors for exact reranking and issues direct reads through a private \texttt{io\_uring} per worker. Both systems receive the same 10,000 queries at fixed intervals per run. We divide the query count by the time from the first scheduled arrival to the last completion.
+
+The highest tested rates at which \sys{} delivers at least 99\% of offered QPS are 4,000 on T2I, 11,000 on YFCC, and 4,250 on LAION. PipeANN delivers 16--31\% of the offered load at these rates. For \sys{}, mean latency including queueing is 4.07, 0.98, and 3.42\,ms, respectively, taking the median across five runs.
 
 \begin{table}[t]
   \centering
-  \caption{Open-loop settings and observed recall ranges across systems. Internal denotes Per-thread pipelines and \sys{}.}
+  \caption{Local NVMe settings and observed Recall@10 across both systems. The memory limit applies to each process.}
   \label{tab:eval-load}
   \small
-  \setlength{\tabcolsep}{4pt}
+  \setlength{\tabcolsep}{3pt}
   \begin{tabular}{@{}lrrrr@{}}
     \toprule
-    Dataset & \shortstack{$\lambda_0$\\(QPS)} & \shortstack{$L$\\internal}
-      & \shortstack{$L$\\PipeANN} & Recall@10 \\
+    Dataset & \shortstack{Memory\\(GiB)} & \shortstack{\sys{}\\$L$}
+      & \shortstack{PipeANN\\$L$} & Recall@10 \\
     \midrule
-    T2I & 295.34 & 400 & 2400 & 0.9201--0.9293 \\
-    YFCC & 2933.21 & 50 & 50 & 0.9066--0.9119 \\
-    LAION & 406.01 & 400 & 400 & 0.9131--0.9204 \\
+    T2I & 3 & 350 & 310 & 0.92433--0.92587 \\
+    YFCC & 3 & 80 & 45 & 0.90725--0.92698 \\
+    LAION & 4.5 & 350 & 250 & 0.90127--0.90720 \\
     \bottomrule
   \end{tabular}
 \end{table}
