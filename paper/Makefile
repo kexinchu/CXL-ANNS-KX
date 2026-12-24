@@ -28,7 +28,7 @@ figures:
 
 pages: all
 	@pdfinfo main.pdf 2>/dev/null | awk '/Pages:/ {print}'
-	@echo "Body must be <= 12 pages including all figures/tables; only references may follow (visual check)."
+	@echo "Body must be <= 12 pages excluding references; confirm the limit on the CMT site (visual check)."
 
 # Stand-alone supplementary material; two passes for internal references.
 supplementary:

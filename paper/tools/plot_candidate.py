@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Render manuscript figures from the audited CSVs. No hardware access.
 
-Each experiment is a separate function. With no names, every experiment is
-rendered. Pass one or more names to render only those:
+Each experiment is a separate function. With no names, render the main figures.
+Use frontier-q2 explicitly to regenerate the original supplementary curves.
 
   python3 tools/plot_candidate.py
   python3 tools/plot_candidate.py io
@@ -108,8 +108,17 @@ def line(ax, rows, metric, xkey, style):
 
 
 def plot_frontier():
-    """End-to-end frontiers from phase q2."""
-    print("frontier")
+    """Closed-loop frontier comparison with matched memory limits."""
+    if __package__:
+        from .plot_frontier import render
+    else:
+        from plot_frontier import render
+    render(OUT)
+
+
+def plot_original_frontier():
+    """Original phase q2 frontiers retained in the supplement."""
+    print("frontier-q2")
     for dataset, short in NAMES.items():
         for metric, suffix, ylabel in (
             ("qps", "throughput", "Throughput (QPS)"),
@@ -296,6 +305,7 @@ def plot_cliff():
 
 EXPERIMENTS = {
     "frontier": plot_frontier,
+    "frontier-q2": plot_original_frontier,
     "fetch": plot_fetch,
     "schedule": plot_schedule,
     "io": plot_io,
@@ -310,7 +320,7 @@ def main():
     parser.add_argument("--list", action="store_true", help="print experiment names and exit")
     parser.add_argument(
         "experiments", nargs="*", choices=sorted(EXPERIMENTS),
-        help="experiments to render; omit to render all",
+        help="experiments to render; omit to render the main figures",
     )
     args = parser.parse_args()
     if args.list:
@@ -319,7 +329,7 @@ def main():
         return
     global OUT
     OUT = args.out_dir
-    selected = args.experiments or list(EXPERIMENTS)
+    selected = args.experiments or [k for k in EXPERIMENTS if k != "frontier-q2"]
     for name in selected:
         EXPERIMENTS[name]()
 

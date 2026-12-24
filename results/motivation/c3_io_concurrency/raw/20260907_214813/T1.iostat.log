@@ -1,0 +1,10 @@
+Linux 6.18.0-rc5 (gpu01) 	09/07/2026 	_x86_64_	(64 CPU)
+
+avg-cpu:  %user   %nice %system %iowait  %steal   %idle
+           9.64    0.62    2.67    0.89    0.00   86.18
+
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+nvme3n1       8708.33  36376.92     0.00   0.00    0.15     4.18  195.87    783.47     0.00   0.00    0.01     4.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    1.28  13.42
+nvme4n1       7242.75  30517.73     0.00   0.00    0.07     4.21  195.85    783.40     0.00   0.00    0.01     4.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.51  14.08
+
+

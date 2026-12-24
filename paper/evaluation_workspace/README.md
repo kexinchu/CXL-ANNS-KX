@@ -6,8 +6,9 @@ The active manuscript is `../main.tex` and uses the anonymous alias
 **CommitANN**. Historical CSV identifiers remain unchanged. The OSDI baseline
 already uses the eligible primary marks in `../evidence/evaluation.csv`;
 this workspace is their source, not an additional independent experiment.
-The separate open-loop campaign is now included through
-`../tools/plot_load.py`. Its 45 marks remain separate from the primary sweep.
+The 45 historical open-loop points support the original placement comparison.
+For Figure 10, `../tools/plot_load.py` reads the 84 open-loop measurements
+in `../evidence/load-openloop.csv`.
 
 For the figures compiled into the merged manuscript, run `make figures` from
 the paper directory. This reads only the bundled aggregate CSVs. The

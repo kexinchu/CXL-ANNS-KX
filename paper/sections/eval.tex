@@ -4,13 +4,13 @@
 \section{Evaluation}
 \label{sec:eval}
 
-The evaluation answers four questions: how \sys{} compares end-to-end against demand fetching, PipeANN, and a resident CPU+CXL reference (Section~\ref{sec:eval-main}); how post-commitment batching, placement, and coalescing affect fetching efficiency, including against early asynchronous fetching under fixed resources (Section~\ref{sec:eval-ablate}); whether sharing the copy-worker pool and fetch admission outperforms per-thread pipelines (Section~\ref{sec:eval-schedule}); and how offered load and cache capacity shape throughput, latency, and response-time stages (Section~\ref{sec:eval-load}).
+The design makes each query's commitment to its final candidates an explicit scheduling boundary and organizes page fetching and cross-query scheduling around it; the evaluation measures the throughput, latency, and tail behavior this organization buys at matched recall on three 10M-vector datasets. Where does \sys{} place end-to-end against demand fetching, PipeANN, and a resident CPU+CXL reference (Section~\ref{sec:eval-main})? How much do batch fetching, placement, and coalescing contribute to fetch efficiency, and does deferring fetches to commitment outperform early asynchronous fetching at fixed resources (Section~\ref{sec:eval-ablate})? Does sharing the copy-worker pool and fetch admission outperform per-thread pipelines (Section~\ref{sec:eval-schedule})? What shapes throughput, latency, and response-time stages as offered load and cache capacity vary (Section~\ref{sec:eval-load})?
 
 \subsection{Experimental Setup}
 \label{sec:eval-setup}
 
 \paragraph{Platform and configuration.}
-The primary experiments run on the single-host platform in Table~\ref{tab:setup} using the FPGA-emulated device described in Section~\ref{sec:impl}. \sys{} and the internal baselines sharing its software stack access vector pages through the same device path, whose host-side page cache and separate RAM region reside in Host DRAM. Reported measurements therefore include host-cache access, host copying, and storage I/O. By default, \sys{} runs $T$ search workers with 2 query slots per worker and a shared copy-worker pool, giving $2T$ active queries and $2T$ copy workers with a fetch-batch admission limit of $Q_{\max}{=}8$.
+Evaluation experiments use three environments on one host. The first is the FPGA-emulated Flash-backed CXL device described in Section~\ref{sec:impl}, configured in Table~\ref{tab:setup}; it hosts the memory-semantic comparison with Demand (Section~\ref{sec:eval-main}), the fetch-policy studies on the 10M datasets (Section~\ref{sec:eval-ablate}), the scheduling study (Section~\ref{sec:eval-schedule}), and the cache-capacity sweep (Section~\ref{sec:eval-load}). The second is a CXL-attached NUMA node; it hosts the T2I-1M studies: the fixed-resource fetch-policy comparison (Section~\ref{sec:eval-ablate}), the comparison with a resident CPU+CXL reference (Section~\ref{sec:eval-main}), and the response-time breakdown (Section~\ref{sec:eval-load}). The third reads one Lexar ARES 4\,TB SSD with direct I/O under per-process memory limits of 3--4.5\,GiB (Table~\ref{tab:eval-load}); it hosts the closed-loop comparison against PipeANN (Figure~\ref{fig:eval-main}) and the open-loop load study (Figure~\ref{fig:eval-load}). On the emulated device, \sys{} and Demand access vector pages through the same device path, whose host-side page cache and separate RAM region reside in Host DRAM; reported measurements therefore include host-cache access, host copying, and storage I/O. By default, \sys{} runs $T$ search workers with 2 query slots per worker and a shared copy-worker pool, giving $K{=}2T$ active queries and $2T$ copy workers with a fetch-batch admission limit of $Q_{\max}{=}8$.
 
 \begin{table}[t]
   \caption{Evaluation platform and configuration.}
@@ -24,6 +24,8 @@ The primary experiments run on the single-host platform in Table~\ref{tab:setup}
     Buffers & 8$\times$ 128\,MiB reranking buffers \\
     Backend & 4\,GiB page cache unless noted; 28\,GiB RAM region \\
     Flash backing & 2$\times$ 1.92\,TB CD8P NVMe SSDs (3.84\,TB total); 2\,MiB striping \\
+    CXL NUMA node & 8 pinned cores; 2\,GiB host-memory cap; T2I-1M studies \\
+    Direct-I/O path & one Lexar ARES 4\,TB SSD \\
     Index & Vamana, $R{=}32$; full-precision reranking \\
     Search workers & $T{=}8$ unless noted \\
     \bottomrule
@@ -31,10 +33,10 @@ The primary experiments run on the single-host platform in Table~\ref{tab:setup}
 \end{table}
 
 \paragraph{Datasets and baselines.}
-Each primary dataset in Table~\ref{tab:eval-datasets} contains 10M vectors and 10K queries. The internal systems use Vamana graph traversal with PQ-64 codes and full-precision reranking, following the two-stage search structure of DiskANN~\cite{diskann,pq}. For our CXL-memory studies, we also use T2I-1M, the first 1M vectors of T2I-10M with an independent ground truth.
+Each primary dataset in Table~\ref{tab:eval-datasets} contains 10M vectors and 10K queries. The internal systems use Vamana graph traversal with PQ-64 codes and full-precision reranking, following the two-stage search structure of DiskANN~\cite{diskann,pq}. For our CXL-memory studies, we also use T2I-1M, the first 1M vectors of T2I-10M with an independent ground truth. LAION-10M queries are self-queries, with ground truth recomputed once and shared across systems.
 
 We compare against two primary baselines:
-(1)~\emph{Demand} shares \sys{}'s index, layout, backend, and reranking buffers, but fetches missing pages synchronously during reranking using one active query and one copy worker per search worker.
+(1)~\emph{Demand} shares \sys{}'s index, layout, and reranking buffers, but fetches missing pages synchronously during reranking. On the memory-semantic backend it uses one active query and one copy worker per search worker. On the SSD path in Figure~\ref{fig:eval-main}, it reads each missing page with direct I/O.
 (2)~\emph{PipeANN}~\cite{pipeann} runs its native block-I/O path with PQ enabled on the same host and datasets, measuring complete-system performance at comparable recall.
 
 \begin{table}[t]
@@ -54,8 +56,7 @@ We compare against two primary baselines:
 \end{table}
 
 \paragraph{Metrics and protocol.}
-Recall@10 is the fraction of exact top-10 matches returned, averaged over queries. We report achieved recall along each performance frontier and select the smallest tested $L$ meeting each dataset's target for primary comparisons, without interpolation~\cite{annbench,bigannchallenge}. Internal variants preserve the committed candidates and achieve identical recall at the same $L$, whereas PipeANN meets the target independently. We report throughput (QPS) alongside mean and P99 query latency. The primary sweep runs closed-loop, keeping worker and slot counts fixed while resubmitting queries upon completion; the separate open-loop study submits queries at controlled arrival rates and includes queueing in latency. Each plotted point is the median of five runs with 95\% confidence intervals. For cold runs, we clear the host-side page cache, reranking buffers, and transfer buffers before timing.
-
+Recall@10 averages the fraction of exact top-10 matches per query; we plot measured recall without interpolation~\cite{annbench,bigannchallenge}. Each system's search width $L$ is calibrated per dataset as the fastest setting that clears the recall target by 0.004 or more on 2,000 calibration queries. Closed-loop runs replace completed queries at fixed concurrency; open-loop runs control arrival rates and include queueing in latency. We report five-run medians for throughput, mean latency, P99, and P99.9 latency, with 95\% confidence intervals. For cold runs on the memory-semantic backend, we clear the host page cache, reranking buffers, and transfer buffers before timing.
 
 \subsection{End-to-End Performance}
 \label{sec:eval-main}
@@ -64,43 +65,46 @@ Recall@10 is the fraction of exact top-10 matches returned, averaged over querie
   \centering
   \begin{minipage}[t]{0.32\textwidth}
     \centering
-    \includegraphics[width=\linewidth]{figs/frontier-t2i-throughput.pdf}\\[0.15em]
+    \includegraphics[width=\linewidth]{figs/frontier-closed-t2i-throughput.pdf}\\[0.15em]
     {(a)~T2I-10M throughput}
   \end{minipage}\hfill
   \begin{minipage}[t]{0.32\textwidth}
     \centering
-    \includegraphics[width=\linewidth]{figs/frontier-yfcc-throughput.pdf}\\[0.15em]
+    \includegraphics[width=\linewidth]{figs/frontier-closed-yfcc-throughput.pdf}\\[0.15em]
     {(b)~YFCC-10M throughput}
   \end{minipage}\hfill
   \begin{minipage}[t]{0.32\textwidth}
     \centering
-    \includegraphics[width=\linewidth]{figs/frontier-laion-throughput.pdf}\\[0.15em]
+    \includegraphics[width=\linewidth]{figs/frontier-closed-laion-throughput.pdf}\\[0.15em]
     {(c)~LAION-10M throughput}
   \end{minipage}\\[0.55em]
   \begin{minipage}[t]{0.32\textwidth}
     \centering
-    \includegraphics[width=\linewidth]{figs/frontier-t2i-latency.pdf}\\[0.15em]
+    \includegraphics[width=\linewidth]{figs/frontier-closed-t2i-latency.pdf}\\[0.15em]
     {(d)~T2I-10M latency}
   \end{minipage}\hfill
   \begin{minipage}[t]{0.32\textwidth}
     \centering
-    \includegraphics[width=\linewidth]{figs/frontier-yfcc-latency.pdf}\\[0.15em]
+    \includegraphics[width=\linewidth]{figs/frontier-closed-yfcc-latency.pdf}\\[0.15em]
     {(e)~YFCC-10M latency}
   \end{minipage}\hfill
   \begin{minipage}[t]{0.32\textwidth}
     \centering
-    \includegraphics[width=\linewidth]{figs/frontier-laion-latency.pdf}\\[0.15em]
+    \includegraphics[width=\linewidth]{figs/frontier-closed-laion-latency.pdf}\\[0.15em]
     {(f)~LAION-10M latency}
   \end{minipage}
-  \caption{Recall@10 versus throughput (a--c) and mean latency (d--f) on three 10M-vector datasets.} \Description{Six-panel recall-throughput and recall-latency frontiers for Optimized Demand, PipeANN, and CommitANN on T2I, YFCC, and LAION.}
+  \caption{Closed-loop throughput (a--c) and mean latency (d--f) versus Recall@10 on one Lexar ARES SSD under equal memory limits. Both rows use logarithmic $y$-axes. Large markers identify the selected settings among seven widths per curve. Demand uses the width selected for \sys{} and reads pages synchronously.}
+  \Description{The columns show T2I, YFCC, and LAION. At the selected settings, CommitANN has the highest throughput and lowest mean latency on all three datasets. Demand outperforms PipeANN on T2I and LAION, while PipeANN leads Demand on YFCC.}
   \label{fig:eval-main}
 \end{figure*}
 
-\paragraph{Comparison with demand fetching.}
-\sys{} achieves $1.83$--$2.45\times$ the throughput of Demand at the primary recall targets while preserving identical candidates and recall (Figure~\ref{fig:eval-main}). The two configurations share the same copy-worker budget of 16 and differ in organization: Demand runs one active slot per search worker, submits the selected list after traversal, and waits for all required pages before scoring, whereas \sys{} runs two slots per search worker with a shared copy pool and one-pass scoring; the ratio therefore compares complete configurations. Per completed query, process CPU time over the full command window, including startup and shutdown, does not increase: 36.7 to 28.2\,ms on T2I-10M, 7.6 to 4.2\,ms on YFCC-10M, and 40.1 to 40.0\,ms on LAION-10M. Under closed-loop execution, mean latency falls on T2I-10M and YFCC-10M and rises slightly on LAION-10M, from 35.0 to 37.8\,ms, tracking the ratio of active queries to throughput. Median P99 latency falls on all three datasets, from 46.5 to 35.2, 10.5 to 8.4, and 49.3 to 34.0\,ms, while median P99.9 rises on T2I-10M and LAION-10M, from 126.9 to 225.8 and 205.0 to 272.4\,ms, where exactly eight requests per run ($0.08\%$ of queries) remain unfinished for more than half the query window under \sys{} and none under Demand; Section~\ref{sec:eval-schedule} shows the same pattern under both pool organizations.
+\paragraph{Closed-loop frontier.}
+At the recall targets in Table~\ref{tab:eval-datasets}, the direct-I/O variant of \sys{} delivers $6.77\times$, $3.83\times$, and $5.70\times$ PipeANN's throughput on T2I, YFCC, and LAION, respectively, with lower mean latency (Figure~\ref{fig:eval-main}). Both use eight search workers, the same index on one Lexar ARES 4\,TB SSD, and equal memory limits (Table~\ref{tab:eval-load}). On 10,000 held-out queries per dataset, median Recall@10 is 0.9259, 0.9270, and 0.9072 for \sys{} and 0.9245, 0.9076, and 0.9013 for PipeANN. Timing excludes index loading.
 
-\paragraph{Comparison with PipeANN.}
-At the primary recall targets, \sys{} reaches $2.0\times$ the throughput of PipeANN on T2I-10M with lower mean latency, 26.5 versus 27.1\,ms, and higher recall, 0.9293 versus 0.9202, and also leads on YFCC-10M near Recall@10 $0.98$ (Figure~\ref{fig:eval-main}). PipeANN achieves higher throughput at the primary YFCC-10M target and across the overlapping LAION-10M frontier. Although \sys{} reads less backing-NVMe data per query than PipeANN at the primary LAION-10M points, 0.911 versus 1.682\,MiB, PipeANN achieves higher throughput because the two systems differ in search algorithm, data access path, and storage interface. This cross-system comparison therefore identifies the workloads where the full runtime is competitive, whereas Sections~\ref{sec:eval-ablate} and~\ref{sec:eval-schedule} isolate \sys{}'s fetching and scheduling mechanisms on a common backend.
+PipeANN uses an in-memory navigation graph and reads pages during traversal. \sys{} traverses in DRAM and uses 4-bit residuals to select 32, 16, and 16 candidates for exact reranking via per-worker \texttt{io\_uring} reads. At the calibrated widths, \sys{} issues 32.0, 15.8, and 16.0 logical 4\,KiB reads per query versus 323.0, 50.8, and 254.9 for PipeANN. To isolate concurrency, \emph{Single-slot} limits \sys{} to one query per worker. Using two slots preserves the returned IDs and read counts at every $L$. At the calibrated widths, the second slot increases throughput by $17$--$58\%$ and mean latency by $27$--$71\%$. The comparison with PipeANN measures complete systems.
+
+\paragraph{Memory-semantic backend.}
+On the FPGA-emulated device, \sys{} reaches $2.02\times$, $0.46\times$, and $0.26\times$ the throughput of PipeANN's native block-I/O path on T2I, YFCC, and LAION, respectively. Here \sys{} uses the shared copy pool to fetch the full committed list. At identical recall, \sys{} achieves $1.83$--$2.45\times$ the throughput of Demand, doubling both query slots and copy workers from eight to sixteen. Compared with Demand, mean latency falls on T2I and YFCC but rises from 35.0 to 37.8\,ms on LAION. P99 falls from 46.5 to 35.2, 10.5 to 8.4, and 49.3 to 34.0\,ms, respectively. P99.9 rises from 126.9 to 225.8\,ms on T2I and 205.0 to 272.4\,ms on LAION. Eight requests per run remain unfinished for over half the query window with \sys{} and none with Demand. Section~\ref{sec:eval-schedule} examines both pool organizations.
 
 \paragraph{Comparison with resident CXL memory.}
 Because CXL-ANNS~\cite{cxlanns} relies on custom CXL endpoint accelerators evaluated via gem5 and FPGA simulation, we evaluate \sys{} on CXL memory against a \emph{Resident CPU+CXL reference} that keeps all vectors resident in CXL memory using NSG~\cite{nsg} with 8 search threads, calibrated to Recall@10 $0.9503$ (Table~\ref{tab:eval-cxl-service}). Both paths run on T2I-1M using a CXL-attached NUMA node, 8 pinned CPU cores, a host-memory cap $H{=}2$\,GiB, 128\,MiB shared host page frames, and $K{=}8$ active queries, reporting five-seed medians. Expanding the CXL memory that serves as \sys{}'s cache tier, using 4 search and 4 copy threads, from 256\,MiB to 1\,GiB increases per-seed paired throughput by $3.28\times$. The fully resident reference achieves $4.15\times$ the throughput of \sys{} at 1\,GiB and a median P99 latency of 5.01\,ms at near-matched recall; Section~\ref{sec:eval-load} decomposes the remaining response time.
@@ -217,19 +221,19 @@ The scheduling comparison also carries measurable process-level costs. Per compl
   \subfloat[LAION-10M]{%
     \includegraphics[width=0.32\linewidth]{figs/load-tail-latency-laion.pdf}
   }
-  \caption{Open-loop throughput with eight search workers and equal memory limits. Each point shows the median of five runs at one of 14 arrival rates. Error bars show 95\% bootstrap confidence intervals.}
+  \caption{Open-loop throughput on one Lexar ARES SSD with eight search workers and equal memory limits. Each point shows the median of five runs at one of 14 arrival rates. Error bars show 95\% bootstrap confidence intervals.}
   \Description{Achieved versus offered QPS for PipeANN and \sys{} on three datasets. Both curves follow the diagonal at low load. On each dataset, \sys{} follows it to a higher arrival rate before throughput levels off.}
   \label{fig:eval-load}
 \end{figure*}
 
 \paragraph{Offered load.}
-\sys{} tracks higher arrival rates than PipeANN on all three datasets (Figure~\ref{fig:eval-load}). In this separate experiment, both systems use the same SSD and memory budget (Table~\ref{tab:eval-load}). PipeANN uses an in-memory navigation graph. The NVMe variant of \sys{} uses 4-bit residuals to select vectors for exact reranking and issues direct reads through a private \texttt{io\_uring} per worker. Both systems receive the same 10,000 queries at fixed intervals per run. We divide the query count by the time from the first scheduled arrival to the last completion.
+\sys{} tracks higher arrival rates than PipeANN on all three datasets (Figure~\ref{fig:eval-load}). These runs use the same SSD and the highlighted configurations in Figure~\ref{fig:eval-main}. We submit the same 10,000 queries at fixed intervals per run. We divide the query count by the time from the first scheduled arrival to the last completion.
 
 The highest tested rates at which \sys{} delivers at least 99\% of offered QPS are 4,000 on T2I, 11,000 on YFCC, and 4,250 on LAION. PipeANN delivers 16--31\% of the offered load at these rates. For \sys{}, mean latency including queueing is 4.07, 0.98, and 3.42\,ms, respectively, taking the median across five runs.
 
 \begin{table}[t]
   \centering
-  \caption{Local NVMe settings and observed Recall@10 across both systems. The memory limit applies to each process.}
+  \caption{Calibrated settings and observed open-loop Recall@10 across both systems. Memory limits are per process.}
   \label{tab:eval-load}
   \small
   \setlength{\tabcolsep}{3pt}

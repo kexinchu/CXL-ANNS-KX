@@ -14,7 +14,7 @@ With full-precision vectors stored in Flash-backed memory, a query finishes cand
 \paragraph{Measurement Setup.}
 \label{sec:mot-setup}
 
-All experiments run on the FPGA-emulated device described in Section~\ref{sec:impl}. Host DRAM holds the graph structure and PQ codes, a 4\,GiB host-side page cache represents the device DRAM cache, and two physical NVMe SSDs provide the Flash backing using 4\,KiB logical pages. We evaluate three 10M-vector datasets: T2I-10M, YFCC-10M, and LAION-10M.
+The motivation measurements run on the FPGA-emulated device described in Section~\ref{sec:impl}. Host DRAM holds the graph structure and PQ codes, a 4\,GiB host-side page cache represents the device DRAM cache, and two physical NVMe SSDs provide the Flash backing using 4\,KiB logical pages. We evaluate three 10M-vector datasets: T2I-10M, YFCC-10M, and LAION-10M.
 
 \subsection{Demand Fetching Serializes Reranking}
 \label{sec:mot-cliff}
@@ -100,32 +100,10 @@ In block-SSD ANNS, systems such as PipeANN hide I/O latency by overlapping reads
 
 Reranking traffic at our serving point is a stream of fine-grained random 4\,KiB fetches from many threads with bounded per-query parallelism, and at the deployed cache sizing of our T2I-1M study it is hit-dominant: the backend hit ratio rises from $13.3\%$ to $98.7\%$ as total CXL memory capacity grows from 256\,MiB to 1\,GiB (Section~\ref{sec:eval-robustness}).
 % TODO(W-24): the ratio above is the published 1M-scale number, config-cited; add 10M-scale hit ratios from E1/E3 when available.
-Serving this profile takes one function set: cache capacity, hit serving, miss fetching, staging, and access-parallelism management. Table~\ref{tab:mot-placement} measures how each placement of this set fares at our tested operating points.
+Serving this profile takes one function set: cache capacity, hit serving, miss fetching, staging, and access-parallelism management.
 
-Across these operating points, every host-centric placement binds on a named axis: full-DRAM placements bind corpus capacity at scale, 22.5\,GiB at 10M, vectors plus host metadata, rising to 2.25\,TiB at 1B, beyond the DRAM capacity of typical serving hosts; CXL-DRAM placements bind the same capacity class at DRAM-class cost; and NVMe host-centric stacks bind on the permanent per-access software tax, a measured 7.16\,$\mu$s per hit that scales approximately linearly with the service target, plus a permanent per-application stack. In this placement experiment, PipeANN delivers 295 of the 369 offered QPS on T2I. On LAION the best block-I/O configuration meets the target, and we report that: its binding constraints are the tax and the code, not throughput. Flash-backed CXL memory with a committed-dependency runtime is the placement we measure satisfying capacity, throughput, and latency within the envelope, with its CPU axis resting on the device-owned function set native hardware provides.
+At our tested operating points, where offered load ranges from $0.25\lambda_0$ to $1.25\lambda_0$ ($\lambda_0$: 295.34 QPS on T2I, 406.01 QPS on LAION), every host-centric placement binds on a named axis. Full-DRAM placements serve 1,054\,QPS with 7.16\,ms mean latency at 10M, the performance ceiling, but bind corpus capacity: vectors plus host metadata occupy 22.5\,GiB at 10M vectors, rising to a projected 2.25\,TiB at 1B, beyond the DRAM capacity of typical serving hosts. CXL-DRAM placements keep that capacity class but pay DRAM-class cost per byte; our resident CPU+CXL reference reaches 4,041\,QPS and 5.01\,ms P99 at 1M (Section~\ref{sec:eval-main}). NVMe block-I/O placements fit the corpus---3.84\,TB---but bind on the permanent per-access software tax, a measured 7.16\,$\mu$s per hit that scales with the service target, plus a permanent per-application stack (Section~\ref{sec:impl}): PipeANN saturates at 295 of the 369 offered QPS at 1.25$\lambda_0$ on T2I, while on LAION the best block-I/O configuration meets the target with P99 below 7\,ms, so its bindings there are the tax and the code, not throughput.
 
-\begin{table*}[t]
-  \centering
-  \caption{Placement comparison at the dataset recall targets with eight search cores. Offered load ranges from $0.25\lambda_0$ to $1.25\lambda_0$, where $\lambda_0$ is 295.34 QPS for T2I and 406.01 QPS for LAION. The Flash-backed CXL row runs on the FPGA-emulated device of Section~\ref{sec:impl}. Tags: M measured, D derived, P projected.}
-  \label{tab:mot-placement}
-  \small
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{}p{0.11\textwidth}p{0.13\textwidth}p{0.25\textwidth}p{0.24\textwidth}p{0.15\textwidth}@{}}
-    \toprule
-    Placement & Capacity & Throughput (best config) & CPU & Latency (best config) \\
-    \midrule
-    Full DRAM & 22.5\,GiB at 10M; 2.25\,TiB at 1B [D, P] & 1,054\,QPS at 10M [M]
-      % TODO(W-22): cite this cell only after adding the one-line oracle-comparability note to the eval text; otherwise replace with the latency-ceiling form.
-      & minimal [M] & 7.16\,ms mean at 10M [M] \\
-    CXL-DRAM & DRAM-class bytes at DRAM-class cost [P] & 4,041\,QPS at 1M [M] & minimal [M] & 5.01\,ms P99 at 1M [M] \\
-    NVMe block I/O (best config) & 3.84\,TB, fits [M] & T2I: saturates at 295\,QPS as offered load reaches 369\,QPS at 1.25$\lambda_0$ [M]; LAION: tracks all offered rates through 1.25$\lambda_0$, median P99 $<$ 7\,ms [M] & 7.16\,$\mu$s per access [M]; $\approx$0.67 core at 406\,QPS [D]; permanent per-application stack (Table~\ref{tab:code-audit})
-      % TODO(batch C): the label tab:code-audit is created together with Table X.
-      & LAION P99 $<$ 7\,ms [M]; unmanaged endpoint: about 19\,ms of serialized reads per cold query [M] \\
-    Flash-backed CXL + \sys{} & 99\% of vector pages on Flash [M] & T2I: 368.9\,QPS, unsaturated at 1.25$\lambda_0$ [M]; LAION: 424.3\,QPS at 1.25$\lambda_0$ [M] & control-surface cost measured in Section~\ref{sec:eval-placement}
-      % TODO(batch C): the label sec:eval-placement is created together with the eval subsection.
-      ; device-owned on a native device [mechanistic, native-scoped] & P99 77.7\,ms at 1.25$\lambda_0$ (T2I) [M] \\
-    \bottomrule
-  \end{tabular}
-\end{table*}
+Flash-backed CXL memory with a committed-dependency runtime is the placement we measure satisfying capacity, throughput, and latency within the envelope: 99\% of vector pages sit on Flash, \sys{} serves 368.9\,QPS unsaturated at 1.25$\lambda_0$ on T2I and 424.3\,QPS at 1.25$\lambda_0$ on LAION, and T2I P99 is 77.7\,ms at 1.25$\lambda_0$. Its CPU axis rests on the device-owned function set a native device provides; for that subsystem our evidence is a mechanistic, native-scoped projection rather than a measurement.
 
-These conclusions are scoped to our tested operating points, not stated as a universal theorem. The capacity and cost bindings are independent of the throughput and core budget; the NVMe per-access tax applies at any target. The 295\,QPS ceiling is specific to the T2I configuration in Table~\ref{tab:mot-placement}. Figure~\ref{fig:eval-load} evaluates both systems on local NVMe under equal memory limits.
+These conclusions are scoped to our tested operating points, not stated as a universal theorem. The capacity and cost bindings are independent of the throughput and core budget; the NVMe per-access tax applies at any target. The 295\,QPS ceiling is specific to the T2I configuration. Figure~\ref{fig:eval-load} evaluates both systems on one Lexar ARES 4\,TB SSD under equal memory limits.

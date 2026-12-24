@@ -1,0 +1,3 @@
+==== T2 nq=500 2026-09-07T21:50:51+00:00 ====
+cache_used=4294967296 evictions=19329660
+pollute checksum=162845393 evict=20807780 cache_used=4294963200 bytes=5368709120

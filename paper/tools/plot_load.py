@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the separate open-loop campaign from frozen CSVs; no experiment runs."""
+"""Draw Figure 10 from the two-system, equal-memory open-loop sweep."""
 
 import argparse
 import csv
@@ -11,92 +11,153 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DATASETS = {"t2i10m": "T2I-10M", "yfcc10m": "YFCC-10M", "laion10m": "LAION-10M"}
+# Keep the four original PDF MediaBoxes in points, including their small differences.
+PANELS = {
+    "t2i10m": (182.7963628906, 102.564375, 6500, 2000),
+    "yfcc10m": (182.9763628906, 104.005173148, 20000, 5000),
+    "laion10m": (182.7963628906, 104.2208198305, 6000, 2000),
+}
+LEGEND = (304.2, 20.6208)
+STYLES = {
+    "PipeANN": dict(
+        color="#222222", marker="^", mfc="white", ms=3.6, mew=0.78, linestyle=":", linewidth=1.1
+    ),
+    "CommitANN": dict(
+        color="#0072B2", marker="o", ms=2.6, mew=0.5, linestyle="-", linewidth=1.15
+    ),
+}
+IDEAL = dict(color="#91999e", linestyle="--", linewidth=0.95)
+
+
+def read_curves(path):
+    with path.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    if len(rows) != 84:
+        raise ValueError("Expected 3 datasets, 2 systems and 14 offered rates")
+    curves = {}
+    for d, (_, _, peak, _) in PANELS.items():
+        for name in STYLES:
+            group = sorted(
+                (r for r in rows if r["dataset"] == d and r["system"] == name),
+                key=lambda r: float(r["offered_qps"]),
+            )
+            if len(group) != 14 or any(
+                int(r["repeats"]) != 5
+                or int(r["queries_per_repeat"]) != 10000
+                or not float(r["minimum_recall"]) >= float(r["target"])
+                for r in group
+            ):
+                raise ValueError(f"Incomplete or ineligible curve for {d} {name}")
+            values = np.array(
+                [
+                    [float(r[k]) for r in group]
+                    for k in ("offered_qps", "qps_median", "qps_ci_low", "qps_ci_high")
+                ]
+            )
+            x, y, lo, hi = values
+            if (
+                not np.isfinite(values).all()
+                or not (values > 0).all()
+                or not (np.diff(x) > 0).all()
+                or x[-1] != peak
+                or not ((lo <= y) & (y <= hi)).all()
+                or hi.max() > peak * 1.06
+            ):
+                raise ValueError(f"Invalid load or throughput interval for {d} {name}")
+            curves[d, name] = values
+        if not np.array_equal(curves[d, "PipeANN"][0], curves[d, "CommitANN"][0]):
+            raise ValueError(f"Unpaired offered rates for {d}")
+    return curves
+
+
+def save(fig, out, suffix):
+    # No tight crop. Text and ticks fit inside each original fixed rectangle.
+    fig.savefig(
+        out / f"load-tail-latency-{suffix}.pdf",
+        metadata={
+            "Creator": "Frozen CSV renderer",
+            "CreationDate": None,
+            "ModDate": None,
+            "Title": f"Open-loop throughput, {suffix}",
+        },
+    )
+    plt.close(fig)
 
 
 def render(csv_path, out_dir):
-    with csv_path.open(newline="") as src:
-        rows = [row for row in csv.DictReader(src) if row["kind"] == "load"]
-    if len(rows) != 45:
-        raise ValueError("Expected 45 frozen load marks, including every offered rate")
-    system_name = re.search(r"\\newcommand\{\\sys\}\{([^}]+)\}",
-                            (ROOT / "macros.tex").read_text()).group(1)
-    styles = {
-        "wise-only": ("Per-thread pipelines", "#777777", "s", "--"),
-        "pipeann": ("PipeANN", "#222222", "^", ":"),
-        "flashanns": (system_name, "#0072B2", "o", "-"),
-    }
-    style = {"font.family": "DejaVu Serif", "font.size": 8,
-             "axes.labelsize": 8, "axes.titlesize": 8,
-             "xtick.labelsize": 8, "ytick.labelsize": 8,
-             "legend.fontsize": 8, "pdf.fonttype": 42, "ps.fonttype": 42,
-             "axes.spines.top": False, "axes.spines.right": False}
-    meta = {"Author": "", "Creator": "Frozen CSV renderer",
-            "CreationDate": None, "ModDate": None}
+    curves = read_curves(csv_path)
+    system_name = re.search(
+        r"\\newcommand\{\\sys\}\{([^}]+)\}", (ROOT / "macros.tex").read_text()
+    ).group(1)
     out_dir.mkdir(parents=True, exist_ok=True)
-    with plt.rc_context(style):
-        for dataset in DATASETS:
-            fig, ax = plt.subplots(figsize=(6.4*0.4, 4.8*0.3))
-            for system, (label, color, marker, line) in styles.items():
-                group = sorted((row for row in rows
-                                if row["dataset"] == dataset and row["system"] == system),
-                               key=lambda row: float(row["offered_qps"]))
-                if len(group) != 5 or [float(r["rate_fraction"]) for r in group] != [0.25, 0.5, 0.75, 1.0, 1.25]:
-                    raise ValueError(f"Incomplete offered-rate sweep: {dataset}, {system}")
-                x = [float(r["qps_median"]) for r in group]
-                y = [float(r["latency_p99_ms_median"]) for r in group]
-                lower = [v - float(r["latency_p99_ms_ci_low"]) for v, r in zip(y, group)]
-                upper = [float(r["latency_p99_ms_ci_high"]) - v for v, r in zip(y, group)]
-                ax.errorbar(x, y, yerr=(lower, upper),
-                            color=color, marker=marker, linestyle=line,
-                            markersize=3.5, linewidth=1.1, capsize=1.5, elinewidth=0.7)
-                if system == "flashanns":
-                    offsets = [(4, 7), (4, 7), (0, -11), (0, -11), (-4, 7)]
-                    if dataset == "t2i10m":
-                        offsets = [(4, 7), (-3, 8), (0, 8), (4, -4), (-4, 7)]
-                    for px, py, row, offset in zip(x, y, group, offsets):
-                        fraction = float(row["rate_fraction"])
-                        ax.annotate(f"{fraction:g}×", (px, py),
-                                    xytext=offset, textcoords="offset points",
-                                    ha="left" if offset[0] > 0 else
-                                       "right" if offset[0] < 0 else "center",
-                                    va="bottom" if offset[1] > 0 else "top",
-                                    fontsize=8, color=color)
-            ax.set_yscale("log")
-            ax.set_xlabel("Achieved throughput (QPS)")
-            ax.set_ylabel("P99 latency (ms)")
-            ax.grid(axis="y", color=".9", linewidth=0.5)
+    with plt.rc_context(
+        {
+            "font.family": "DejaVu Serif",
+            "font.size": 8,
+            "axes.labelsize": 8.7,
+            "axes.linewidth": 0.65,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "pdf.fonttype": 42,
+            "ps.fonttype": 42,
+            "savefig.bbox": None,
+        }
+    ):
+        for d, (w, h, peak, step) in PANELS.items():
+            fig = plt.figure(figsize=(w / 72, h / 72))
+            left = 34 if peak >= 10000 else 29  # Allow a second digit before the k.
+            ax = fig.add_axes([left / w, 25 / h, (w - left - 7) / w, (h - 31) / h])
             ax.set_axisbelow(True)
-            fig.tight_layout(pad=0.3)
-            short = dataset.removesuffix("10m")
-            fig.savefig(out_dir / f"load-tail-latency-{short}.pdf",
-                        bbox_inches="tight", pad_inches=0.02,
-                        metadata={**meta, "Title": f"Open-loop service curve, {short}"})
-            plt.close(fig)
-        fig, ax = plt.subplots(figsize=(5.4, 0.32))
-        ax.axis("off")
+            ax.grid(axis="y", color=".89", linewidth=0.48)
+            ax.plot([0, peak], [0, peak], **IDEAL, zorder=1)
+            for order, (name, style) in enumerate(STYLES.items()):
+                x, y, lo, hi = curves[d, name]
+                ax.errorbar(
+                    x,
+                    y,
+                    yerr=(y - lo, hi - y),
+                    **style,
+                    capsize=1.3,
+                    elinewidth=0.65,
+                    capthick=0.65,
+                    zorder=2 + order,
+                )
+            ticks = list(range(0, peak + 1, step))
+            labels = ["0" if t == 0 else f"{t // 1000}k" for t in ticks]
+            ax.set_xticks(ticks, labels)
+            ax.set_yticks(ticks, labels)
+            ax.tick_params(length=2.5, width=0.6, pad=2)
+            ax.set(xlim=(0, peak * 1.06), ylim=(0, peak * 1.06))
+            ax.set_xlabel("Offered QPS", labelpad=1.8)
+            ax.set_ylabel("Achieved QPS", labelpad=2.0)
+            save(fig, out_dir, d.removesuffix("10m"))
+
+        fig = plt.figure(figsize=tuple(pt / 72 for pt in LEGEND))
         handles = [
-            Line2D([0], [0], color=color, marker=marker, linestyle=line,
-                   markersize=3.5, linewidth=1.1, label=label)
-            for label, color, marker, line in styles.values()
+            Line2D([], [], label="PipeANN", **STYLES["PipeANN"]),
+            Line2D([], [], label=system_name, **STYLES["CommitANN"]),
+            Line2D([], [], label="Ideal throughput ($y=x$)", **IDEAL),
         ]
-        ax.legend(handles, [handle.get_label() for handle in handles],
-                  loc="center", ncol=3, frameon=False, fontsize=8,
-                  handlelength=2.2, columnspacing=1.2, handletextpad=0.4)
-        fig.savefig(out_dir / "load-tail-latency-legend.pdf",
-                    bbox_inches="tight", pad_inches=0.02,
-                    metadata={**meta, "Title": "Open-loop service curve legend"})
-        plt.close(fig)
-    print("Rendered all 45 open-loop marks from the separate frozen campaign.")
+        fig.legend(
+            handles=handles,
+            loc="center",
+            ncol=3,
+            frameon=False,
+            fontsize=8,
+            handlelength=2.2,
+            columnspacing=1.65,
+            handletextpad=0.45,
+        )
+        save(fig, out_dir, "legend")
+    print("Rendered 84 throughput points in three independent panels and a shared legend.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--csv", type=Path,
-                        default=ROOT / "evaluation_workspace/data/supplemental-two-figures.csv")
+    parser.add_argument("--csv", type=Path, default=ROOT / "evidence/load-openloop.csv")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "figs")
     args = parser.parse_args()
     render(args.csv, args.out_dir)

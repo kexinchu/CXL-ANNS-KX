@@ -1,0 +1,32 @@
+qdsat: (g=0): rw=randread, bs=(R) 4096B-4096B, (W) 4096B-4096B, (T) 4096B-4096B, ioengine=io_uring, iodepth=128
+...
+fio-3.41
+Starting 8 processes
+
+qdsat: (groupid=0, jobs=8): err= 0: pid=3399649: Mon Sep  7 21:26:43 2026
+  read: IOPS=1939k, BW=7575MiB/s (7943MB/s)(148GiB/20001msec)
+    slat (nsec): min=845, max=441985, avg=1292.67, stdev=768.94
+    clat (usec): min=69, max=1654, avg=525.83, stdev=76.79
+     lat (usec): min=70, max=2064, avg=527.13, stdev=76.80
+    clat percentiles (usec):
+     |  1.00th=[  379],  5.00th=[  412], 10.00th=[  433], 20.00th=[  461],
+     | 30.00th=[  482], 40.00th=[  502], 50.00th=[  519], 60.00th=[  537],
+     | 70.00th=[  562], 80.00th=[  586], 90.00th=[  627], 95.00th=[  660],
+     | 99.00th=[  734], 99.50th=[  766], 99.90th=[  873], 99.95th=[  889],
+     | 99.99th=[  955]
+   bw (  MiB/s): min= 7234, max= 7771, per=100.00%, avg=7585.55, stdev=12.40, samples=312
+   iops        : min=1851995, max=1989462, avg=1941900.26, stdev=3173.56, samples=312
+  lat (usec)   : 100=0.01%, 250=0.01%, 500=39.48%, 750=59.85%, 1000=0.67%
+  lat (msec)   : 2=0.01%
+  cpu          : usr=21.54%, sys=35.58%, ctx=6680995, majf=0, minf=1085
+  IO depths    : 1=0.1%, 2=0.1%, 4=0.1%, 8=0.1%, 16=0.1%, 32=0.1%, >=64=100.0%
+     submit    : 0=0.0%, 4=100.0%, 8=0.0%, 16=0.0%, 32=0.0%, 64=0.0%, >=64=0.0%
+     complete  : 0=0.0%, 4=100.0%, 8=0.0%, 16=0.0%, 32=0.0%, 64=0.0%, >=64=0.1%
+     issued rwts: total=38785181,0,0,0 short=0,0,0,0 dropped=0,0,0,0
+     latency   : target=0, window=0, percentile=100.00%, depth=128
+
+Run status group 0 (all jobs):
+   READ: bw=7575MiB/s (7943MB/s), 7575MiB/s-7575MiB/s (7943MB/s-7943MB/s), io=148GiB (159GB), run=20001-20001msec
+
+Disk stats (read/write):
+  nvme3n1: ios=38363023/0, sectors=306904184/0, merge=0/0, ticks=19868821/0, in_queue=19868821, util=99.05%

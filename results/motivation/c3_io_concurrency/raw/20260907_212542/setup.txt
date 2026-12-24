@@ -1,0 +1,4 @@
+nvme=/dev/nvme3n1 /dev/nvme4n1
+git=84696cd
+nq=20 smoke=1
+bin=b81497d15f43b7671566954753f6dfbb74d52937b48dbddc7a2fc37ffc39e4ba

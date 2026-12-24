@@ -1,0 +1,2 @@
+{"tag": "T1", "nq": 20, "recall": 0.085, "qps": 83.66, "nfill": 20, "mean_cand": 400, "mean_miss": 358.8, "mean_issue": 358.8, "QD_eff": null, "peak_aqu": null, "mean_GBs": null, "QDsat": 971.7865, "QDsat_gbs": 7.5400860000000005, "active_iostat": 0}
+{"tag": "T16", "nq": 20, "recall": 0.085, "qps": 151.86, "nfill": 20, "mean_cand": 400, "mean_miss": 358.8, "mean_issue": 358.8, "QD_eff": null, "peak_aqu": null, "mean_GBs": null, "QDsat": 971.7865, "QDsat_gbs": 7.5400860000000005, "active_iostat": 0}
