@@ -1,0 +1,12 @@
+*cmd
+.vscode
+.worktrees/
+*.mod
+*.o
+*.ko
+*.ko.*
+host/*.mod.c
+tools/vmem-prefetch
+tools/vmem-sw-smoke
+/tools/vmem-sw-demo
+tools/vmem_batch_prefetch_probe

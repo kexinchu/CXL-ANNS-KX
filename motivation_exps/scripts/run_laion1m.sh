@@ -2,11 +2,12 @@
 # Prepare LAION-1M dataset + run F1/F2/F3 (+ optional H0) on real embeddings.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$(cd "$ROOT/.." && pwd)/datasets}
 cd "$ROOT"
 make -j
 
-RAW_NPY="${RAW_NPY:-/mnt/disk0/chukexin_motivation/data/laion1m_raw/img_emb/img_emb_000.npy}"
-OUT_DIR="${OUT_DIR:-/mnt/disk0/chukexin_motivation/data/laion1m}"
+RAW_NPY="${RAW_NPY:-$CXL_ANNS_DATA/data/laion1m_raw/img_emb/img_emb_000.npy}"
+OUT_DIR="${OUT_DIR:-$CXL_ANNS_DATA/data/laion1m}"
 LOG_DIR="$ROOT/results"
 mkdir -p "$OUT_DIR" "$LOG_DIR"
 OUT="$LOG_DIR/laion1m_$(date +%Y%m%d_%H%M%S).log"

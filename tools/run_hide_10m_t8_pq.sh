@@ -3,16 +3,16 @@
 # T=8 PTW: steal-sched, issue_qd=T, pipe_depth=2, 32-page C_L waves, no stagger.
 # T=1 stays search_one_pq / from_win=100 (no steal).
 # Does not replace 50.25 / 49.25 / 85.8 / T=1 110.94 / 116.29.
-# See docs/notes/2026-09-04-hide-t8-steal-freeze.md
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=$OUT/nav_10k.bin
 GRAPH=$SRV/diskann_t2i_10m.graph.bin
-PQ_PIV=${PQ_PIV:-/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_pivots.bin}
-PQ_CMP=${PQ_CMP:-/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_compressed.bin}
+PQ_PIV=${PQ_PIV:-$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_pivots.bin}
+PQ_CMP=${PQ_CMP:-$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_compressed.bin}
 HOST_BYTES=$((2 * 1024 * 1024 * 1024))
 # C_L is ~1.4 MiB/q. 2 GiB × threads OOMs; 128 MiB is enough and removes the
 # shared DramWindow lock that capped --threads 8 shared-window at ~447 QPS.

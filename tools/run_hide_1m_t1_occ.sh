@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # T=1 Hide occupancy + neighbor-page remap steps. Does not write 420/460/900 GiB.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=${NAV:-$OUT/nav_1m_10k.bin}
 VMEM_SEQ=${VMEM_SEQ:-966367641600}

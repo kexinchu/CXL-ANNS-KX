@@ -2,8 +2,9 @@
 # Re-run prefetch A/B on Wikipedia-Cohere 25M @ CXL-SSD (/dev/vmem0).
 # Mirrors results/prefetch_ab_10k.md matrix (DRAM 64MiB, beam=32, iters=48, k=10).
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-OUT=/mnt/disk0/chukexin_motivation/serving_25m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+OUT=$CXL_ANNS_DATA/serving_25m
 RES="$ROOT/results"
 source "$ROOT/tools/cap_enforce.sh"
 source "$OUT/serve_vmem.env"

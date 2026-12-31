@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # C3 Option A: QD_eff vs concurrent queries on frozen PQ-64 end-batch.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "$ROOT/tools/cxl_anns_hw.sh"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 NAV=$ROOT/results/paper_figs/nav_10k.bin
 GRAPH=$SRV/diskann_t2i_10m.graph.bin
-PQ_PIV=${PQ_PIV:-/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_pivots.bin}
-PQ_CMP=${PQ_CMP:-/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_compressed.bin}
+PQ_PIV=${PQ_PIV:-$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_pivots.bin}
+PQ_CMP=${PQ_CMP:-$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_compressed.bin}
 # This host is a single 32 GiB NUMA node; MAP_SHARED anon 2 GiB fails here.
 HOST_BYTES=${HOST_BYTES:-$((512 * 1024 * 1024))}
 LEN=20480004096
@@ -25,8 +28,8 @@ nvme_names() {
       readlink -f "$p"
     done
   else
-    echo /dev/nvme3n1
-    echo /dev/nvme4n1
+    echo "$CXL_ANNS_NVME0"
+    echo "$CXL_ANNS_NVME1"
   fi
 }
 

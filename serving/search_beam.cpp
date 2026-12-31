@@ -5,7 +5,7 @@
 // Example:
 //   source tools/cap_enforce.sh
 //   ./serving/search_beam --image .../serving_layout_200k.bin --entry .../serving_entry_200k.bin \
-//       --queries /mnt/disk0/chukexin_motivation/diskann_data/query.bin \
+//       --queries ${CXL_ANNS_DATA:-datasets}/diskann_data/query.bin \
 //       --policy P0 --budget 262144 --beam 32 --k 10 --nprobe 50
 
 #ifndef _GNU_SOURCE
@@ -13,6 +13,7 @@
 #endif
 
 #include "serving/dram_window.hpp"
+#include "serving/eval_trace.hpp"
 #include "serving/placement.hpp"
 #include "serving/prefetch.hpp"
 #include "serving/promote_pipe.hpp"
@@ -21,8 +22,8 @@
 #include "serving/vmem_prefetch.hpp"
 #include "serving/hide_fill.hpp"
 #include "serving/cont_batch.hpp"
-#include "serving/inflight_trace.hpp"
 #include "serving/nav_graph.hpp"
+#include "serving/open_loop.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -46,23 +47,6 @@
 #include <vector>
 
 static FILE* g_expand_dump = nullptr;
-struct PqQ;
-static InflightTrace g_io_trace;
-static const char* g_io_trace_path = nullptr;
-static thread_local uint32_t tls_trace_qi = 0;
-static std::atomic<uint64_t> g_io_t0_ns{0};
-static std::mutex g_io_mu;
-static PrefetchHub* g_io_hub = nullptr;
-static const std::vector<PqQ>* g_io_slots = nullptr;
-static int g_io_T = 0;
-
-static uint64_t io_now_ns() {
-  return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
-             std::chrono::steady_clock::now().time_since_epoch())
-      .count();
-}
-
-static void io_sample_now(HidePipe* pipe = nullptr);
 
 #include <immintrin.h>
 #include <fcntl.h>
@@ -187,7 +171,7 @@ static uint64_t nvme_read_sectors() {
 static void* map_vmem_ro(const char* dev, off_t offset, size_t len, int* out_fd = nullptr) {
   int fd = open(dev, O_RDWR);
   if (fd < 0) die("open vmem");
-  void* p = mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, offset);
+  void* p = mmap(nullptr, len, PROT_READ, MAP_SHARED, fd, offset);
   if (p == MAP_FAILED) die("mmap vmem");
   if (out_fd)
     *out_fd = fd;
@@ -356,6 +340,12 @@ static float vec_mips_neg(const uint8_t* raw, const float* q, uint32_t dim, uint
   return -s;
 }
 
+static float vec_distance(const uint8_t* raw, const float* q, uint32_t dim, uint32_t vec_bytes,
+                          DistanceMetric metric) {
+  return metric == DistanceMetric::Mips ? vec_mips_neg(raw, q, dim, vec_bytes)
+                                        : vec_l2(raw, q, dim, vec_bytes);
+}
+
 static Metrics* cur_met(DramWindow& win) {
   return tls_metrics ? tls_metrics : win.metrics;
 }
@@ -374,13 +364,14 @@ struct Cand {
 static std::vector<uint32_t> search_one_pq(Placement& pl, DramWindow& win, Prefetch& pref,
                                            const EntryGraph& eg, const float* qf, uint32_t beam,
                                            uint32_t k, uint32_t iters, PageCopyPool* ext_pool,
-                                           VmemIo* vio) {
+                                           VmemIo* vio,
+                                           std::vector<uint32_t>* committed_out = nullptr) {
   PqTable* pq = pref.pq;
   if (!pq || !pq->loaded()) {
     fprintf(stderr, "pq-nav needs loaded --pq-pivots/--pq-compressed\n");
     std::exit(2);
   }
-  pq->begin_query_ip(qf);
+  pq->begin_query(qf, pref.metric);
   pref.on_query_begin(pl, win, eg.nodes, eg.entry_id);
 
   const size_t vb = (size_t)pl.hdr->dim * pl.hdr->vec_bytes;
@@ -439,7 +430,7 @@ static std::vector<uint32_t> search_one_pq(Placement& pl, DramWindow& win, Prefe
 
   auto fp_rerank_dram = [&]() {
     for (Cand& c : cand) {
-      c.dist = vec_mips_neg(pl.vec(c.id), qf, pl.hdr->dim, pl.hdr->vec_bytes);
+      c.dist = vec_distance(pl.vec(c.id), qf, pl.hdr->dim, pl.hdr->vec_bytes, pref.metric);
       if (cur_met(win)) {
         cur_met(win)->distance_comps++;
         cur_met(win)->note_score_from_window(1);
@@ -458,6 +449,11 @@ static std::vector<uint32_t> search_one_pq(Placement& pl, DramWindow& win, Prefe
       expanded.insert(cur);
       expands++;
       expand_one(cur);
+    }
+    if (committed_out) {
+      committed_out->clear();
+      committed_out->reserve(cand.size());
+      for (const Cand& c : cand) committed_out->push_back(c.id);
     }
     fp_rerank_dram();
     std::sort(cand.begin(), cand.end(),
@@ -488,9 +484,6 @@ static std::vector<uint32_t> search_one_pq(Placement& pl, DramWindow& win, Prefe
     pages.reserve(ids.size() * 2);
     for (uint32_t id : ids) hide_collect_vec_pages(pl, vb, pb, id, pages, &ps);
     uint64_t tok = 0;
-    if (g_io_trace_path) {
-      hpipe.on_inflight = [&hpipe]() { io_sample_now(&hpipe); };
-    }
     if (!pages.empty()) tok = hpipe.issue(pages, /*ttl=*/128, /*stall_if_full=*/true);
     last_issue_tok = tok;
     return pages;
@@ -511,21 +504,18 @@ static std::vector<uint32_t> search_one_pq(Placement& pl, DramWindow& win, Prefe
   std::vector<uint32_t> rerank_ids;
   rerank_ids.reserve(cand.size());
   for (const Cand& c : cand) rerank_ids.push_back(c.id);
+  if (committed_out) *committed_out = rerank_ids;
   auto need = issue_ids(rerank_ids);
   std::vector<uint64_t> extra_toks;
   if (last_issue_tok) extra_toks.push_back(last_issue_tok);
   uint64_t wns = hpipe.wait_covering(need, &extra_toks);
-  if (!wns) wns = hpipe.wait_all();
+  if (!wns) {
+    wns = hpipe.wait_all();
+    if (cur_met(win)) cur_met(win)->note_coverage_wait(wns);
+  }
   if (cur_met(win)) {
     cur_met(win)->device_fill_ns += wns;
     cur_met(win)->crit_wait_ns += wns;
-  }
-  if (g_io_trace_path) {
-    const uint32_t extra =
-        hpipe.last_issue_n > hpipe.last_miss_n ? hpipe.last_issue_n - hpipe.last_miss_n : 0;
-    std::lock_guard<std::mutex> g(g_io_mu);
-    g_io_trace.note_query_fill(tls_trace_qi, (uint32_t)cand.size(), (uint32_t)need.size(),
-                              hpipe.last_miss_n, hpipe.last_issue_n, extra, wns);
   }
   hpipe.pump();
 
@@ -541,10 +531,15 @@ static std::vector<uint32_t> search_one_pq(Placement& pl, DramWindow& win, Prefe
     bool hit = src != nullptr;
     if (!src) {
       hit = hpipe.copy_vec(pl.vec(c.id), vb, buf);
+      if (!hit) {
+        std::fprintf(stderr,
+                     "committed-page residency invariant failed during PQ rerank id=%u\n",
+                     c.id);
+        std::exit(2);
+      }
       src = buf;
-      if (!hit) win.copy_through(pl.ssd_base, pl.vec(c.id), vb, buf);
     }
-    c.dist = vec_mips_neg(src, qf, pl.hdr->dim, pl.hdr->vec_bytes);
+    c.dist = vec_distance(src, qf, pl.hdr->dim, pl.hdr->vec_bytes, pref.metric);
     if (cur_met(win)) {
       cur_met(win)->distance_comps++;
       if (hpipe.score == HideScore::Bounce) cur_met(win)->note_score_from_bounce(1);
@@ -965,7 +960,10 @@ static std::vector<uint32_t> search_one_fp(Placement& pl, DramWindow& win, Prefe
         }
         pipe.issue(need, /*ttl=*/128, /*stall_if_full=*/true);
         uint64_t wns = pipe.wait_covering(need);
-        if (!wns && !pending.empty()) wns = pipe.wait_all();
+        if (!wns && !pending.empty()) {
+          wns = pipe.wait_all();
+          if (cur_met(win)) cur_met(win)->note_coverage_wait(wns);
+        }
         if (cur_met(win)) {
           cur_met(win)->device_fill_ns += wns;
           cur_met(win)->crit_wait_ns += wns;
@@ -1151,9 +1149,10 @@ static std::vector<uint32_t> search_one(Placement& pl, DramWindow& win, Prefetch
                                         PromotePipe* pipe, const EntryGraph& eg, const float* qf,
                                         const uint8_t* qpq, uint32_t beam, uint32_t k,
                                         uint32_t iters, bool rerank, bool oneshot_fp,
-                                        PageCopyPool* ext_pool = nullptr, VmemIo* vio = nullptr) {
+                                        PageCopyPool* ext_pool = nullptr, VmemIo* vio = nullptr,
+                                        std::vector<uint32_t>* committed_out = nullptr) {
   if (!oneshot_fp && pref.pq_nav && pref.pq)
-    return search_one_pq(pl, win, pref, eg, qf, beam, k, iters, ext_pool, vio);
+    return search_one_pq(pl, win, pref, eg, qf, beam, k, iters, ext_pool, vio, committed_out);
   if (oneshot_fp)
     return search_one_fp(pl, win, pref, pipe, eg, qf, beam, k, iters, ext_pool, vio);
 
@@ -1440,6 +1439,7 @@ static std::vector<uint32_t> p3q_finish(P3Q& q, uint32_t k) {
 struct PqQ {
   uint32_t qi = 0;
   const float* qf = nullptr;
+  DistanceMetric metric = DistanceMetric::Mips;
   std::vector<float> lut;
   std::vector<Cand> cand;
   std::unordered_set<uint32_t> seen;
@@ -1448,7 +1448,9 @@ struct PqQ {
   CbSt st = CbSt::Empty;
   std::vector<uint64_t> need;
   std::vector<uint64_t> fill_toks;
+  std::vector<uint32_t> trace_candidates;
   bool nand_held = false;
+  uint64_t nand_tok = 0;
   std::vector<uint8_t> fp_done;
   uint32_t fp_n = 0;
   std::chrono::steady_clock::time_point t0;
@@ -1472,15 +1474,19 @@ static void pqq_insert(PqQ& q, PqTable& pq, uint32_t L, uint32_t id) {
 }
 
 static void pqq_init(PqQ& q, Placement& pl, DramWindow& win, Prefetch& pref, const EntryGraph& eg,
-                     const float* qf, uint32_t qi, uint32_t L) {
+                     const float* qf, uint32_t qi, uint32_t L,
+                     std::chrono::steady_clock::time_point request_t0 = {}) {
   PqTable* pq = pref.pq;
   q = PqQ{};
   q.qi = qi;
   q.qf = qf;
-  q.t0 = std::chrono::steady_clock::now();
+  q.metric = pref.metric;
+  q.t0 = request_t0 == std::chrono::steady_clock::time_point{}
+             ? std::chrono::steady_clock::now()
+             : request_t0;
   q.cand.reserve(L + pl.hdr->R + 8);
   q.lut.resize((size_t)pq->nchunks * PqTable::kCentroids);
-  pq->fill_lut_ip(qf, q.lut.data());
+  pq->fill_lut(qf, q.lut.data(), q.metric);
   pref.on_query_begin(pl, win, eg.nodes, eg.entry_id);
   q.seen.insert(eg.entry_id);
   pqq_insert(q, *pq, L, eg.entry_id);
@@ -1524,22 +1530,14 @@ static void pqq_issue(PqQ& q, Placement& pl, PrefetchHub& hub, bool stall = fals
   std::unordered_set<uint64_t> ps;
   q.need.reserve(q.cand.size() * 2);
   for (const Cand& c : q.cand) hide_collect_vec_pages(pl, vb, pb, c.id, q.need, &ps);
+  q.trace_candidates.clear();
+  q.trace_candidates.reserve(q.cand.size());
+  for (const Cand& c : q.cand) q.trace_candidates.push_back(c.id);
   uint64_t tok = stall ? hub.submit_block(q.need) : hub.submit(q.need);
   if (tok) q.fill_toks.push_back(tok);
-  if (g_io_trace_path) {
-    const uint32_t extra =
-        hub.last_issue_n() > hub.last_miss_n() ? hub.last_issue_n() - hub.last_miss_n() : 0;
-    std::lock_guard<std::mutex> g(g_io_mu);
-    g_io_trace.note_query_fill(q.qi, (uint32_t)q.cand.size(), (uint32_t)q.need.size(),
-                              hub.last_miss_n(), hub.last_issue_n(), extra, 0);
-  }
   q.fp_done.assign(q.cand.size(), 0);
   q.fp_n = 0;
-  // Keep Busy exclusive: the shared T-wide scheduler sets Busy, then ranks
-  // unlocked. Flipping to Wait here lets a second worker pick the same slot
-  // (cache-hot covering is instant) and finish_slot nulls qf under AVX.
-  if (q.st != CbSt::Busy)
-    q.st = q.need.empty() ? CbSt::Ready : CbSt::Wait;
+  q.st = q.need.empty() ? CbSt::Ready : CbSt::Wait;
 }
 
 // Score any covering C_L vector (window / bounce / vmem). Still commit-before-fetch:
@@ -1561,7 +1559,7 @@ static bool pqq_rank(PqQ& q, Placement& pl, HidePipe& pipe) {
       if (!pipe.copy_vec(pl.vec(c.id), vb, buf)) return false;
       src = buf;
     }
-    c.dist = vec_mips_neg(src, q.qf, pl.hdr->dim, pl.hdr->vec_bytes);
+    c.dist = vec_distance(src, q.qf, pl.hdr->dim, pl.hdr->vec_bytes, q.metric);
     if (cur_met(*pipe.win)) {
       cur_met(*pipe.win)->distance_comps++;
       if (pipe.score == HideScore::Bounce) cur_met(*pipe.win)->note_score_from_bounce(1);
@@ -1576,27 +1574,6 @@ static bool pqq_rank(PqQ& q, Placement& pl, HidePipe& pipe) {
   pipe.release_pages(q.need);
   q.st = CbSt::Done;
   return true;
-}
-
-static void io_sample_now(HidePipe* pipe) {
-  if (!g_io_trace_path) return;
-  uint32_t pages = 0, slots = 0, qwait = 0;
-  if (g_io_hub) {
-    pages = g_io_hub->active_pages();
-    slots = g_io_hub->active_slots();
-  } else if (pipe) {
-    pages = pipe->active_pages();
-    slots = pipe->active_slots();
-  }
-  if (g_io_slots && g_io_T > 0) {
-    for (int i = 0; i < g_io_T; ++i) {
-      if ((*g_io_slots)[(size_t)i].st == CbSt::Wait) qwait++;
-    }
-  }
-  uint64_t t0 = g_io_t0_ns.load(std::memory_order_relaxed);
-  uint64_t t = io_now_ns();
-  std::lock_guard<std::mutex> g(g_io_mu);
-  g_io_trace.sample(t >= t0 ? t - t0 : 0, pages, slots, qwait);
 }
 
 static std::vector<uint32_t> pqq_finish(PqQ& q, uint32_t k) {
@@ -1622,6 +1599,7 @@ int main(int argc, char** argv) {
                                             : 0;
   size_t vmem_len = 0;
   std::string policy_s = "P0";
+  std::string metric_s = "mips";
   std::string dram_backend = getenv("CXAN_DRAM_BACKEND") ? getenv("CXAN_DRAM_BACKEND") : "numa";
   // numa = HOST scoring window (default). dax / --require-cxl-dram = BAR path (HPS).
   size_t budget = 64ull << 20;  // hide: 64 MiB lookahead budget default
@@ -1667,6 +1645,7 @@ int main(int argc, char** argv) {
   const char* graph_file = nullptr;
   const char* dump_scored = nullptr;
   int nthreads = 1;
+  double arrival_rate = 0.0;      // requests/s; 0 preserves closed-loop execution
   int cont_inflight = 0;
   bool cont_batch_mode = false;
   bool cont_workers_set = false;
@@ -1675,6 +1654,7 @@ int main(int argc, char** argv) {
   uint32_t stagger_us = 0;        // frozen steal path: no start sleep
   bool steal_sched = true;        // frozen: dual-queue, never block compute on NAND
   uint32_t issue_qd = 0;          // 0 = match T (steal-sched)
+  uint32_t static_cohort = 0;     // 0 = dynamic admission; otherwise batch barrier
   bool sync_hop = false;
   bool extent_run = false;
   bool extent_run_explicit = false;
@@ -1684,6 +1664,7 @@ int main(int argc, char** argv) {
   const char* id_slot_map_path = nullptr;
   const char* dump_expands_path = nullptr;
   const char* query_ids_path = nullptr;
+  const char* eval_trace_dir = nullptr;
 
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];
@@ -1708,6 +1689,7 @@ int main(int argc, char** argv) {
     else if (a == "--cpu-affinity") cpu_affinity = true;
     else if (a == "--dram-numa") dram_numa = (unsigned)atoi(need(a.c_str()));
     else if (a == "--policy") policy_s = need(a.c_str());
+    else if (a == "--metric") metric_s = need(a.c_str());
     else if (a == "--budget") budget = strtoull(need(a.c_str()), nullptr, 10);
     else if (a == "--pipe-w") pipe_w = (uint32_t)atoi(need(a.c_str()));
     else if (a == "--install-top") install_top = (uint32_t)atoi(need(a.c_str()));
@@ -1782,6 +1764,7 @@ int main(int argc, char** argv) {
     else if (a == "--id-slot-map") id_slot_map_path = need(a.c_str());
     else if (a == "--dump-expands") dump_expands_path = need(a.c_str());
     else if (a == "--query-ids") query_ids_path = need(a.c_str());
+    else if (a == "--eval-trace-dir") eval_trace_dir = need(a.c_str());
     else if (a == "--oracle-dram") oracle_dram = true;
     else if (a == "--oracle-window") oracle_window = true;
     else if (a == "--diskann-layout") diskann_cli = true;
@@ -1789,7 +1772,6 @@ int main(int argc, char** argv) {
     else if (a == "--nav-l") nav_l = (uint32_t)atoi(need(a.c_str()));
     else if (a == "--graph-file") graph_file = need(a.c_str());
     else if (a == "--dump-scored") dump_scored = need(a.c_str());
-    else if (a == "--io-trace") g_io_trace_path = need(a.c_str());
     else if (a == "--cont-batch") {
       cont_inflight = atoi(need(a.c_str()));
       per_thread_window = false;
@@ -1803,6 +1785,7 @@ int main(int argc, char** argv) {
       if (cont_inflight > 0) cont_batch_mode = true;
     }
     else if (a == "--threads") nthreads = atoi(need(a.c_str()));
+    else if (a == "--arrival-rate") arrival_rate = strtod(need(a.c_str()), nullptr);
     else if (a == "--per-thread-window") per_thread_window = true;
     else if (a == "--shared-window") per_thread_window = false;
     else if (a == "--pipe-depth") pipe_depth = atoi(need(a.c_str()));
@@ -1811,12 +1794,35 @@ int main(int argc, char** argv) {
     else if (a == "--steal-sched") steal_sched = true;
     else if (a == "--no-steal-sched") steal_sched = false;
     else if (a == "--issue-qd") issue_qd = (uint32_t)atoi(need(a.c_str()));
+    else if (a == "--static-cohort") static_cohort = (uint32_t)atoi(need(a.c_str()));
     else {
       fprintf(stderr, "unknown %s\n", a.c_str());
       return 2;
     }
   }
   if (oneshot_fp) rerank = false;
+  if (!std::isfinite(arrival_rate) || arrival_rate < 0.0) {
+    fprintf(stderr, "--arrival-rate must be finite and non-negative\n");
+    return 2;
+  }
+  if (static_cohort != 0 &&
+      (!steal_sched || nthreads <= 1 || !per_thread_window || pipe_depth < 2)) {
+    fprintf(stderr,
+            "--static-cohort requires --steal-sched, --per-thread-window, "
+            "--threads >1, and --pipe-depth >=2\n");
+    return 2;
+  }
+  DistanceMetric metric;
+  try {
+    metric = parse_distance_metric(metric_s);
+  } catch (const std::invalid_argument& e) {
+    fprintf(stderr, "bad --metric %s: %s\n", metric_s.c_str(), e.what());
+    return 2;
+  }
+  if (eval_trace_dir && !pq_nav) {
+    fprintf(stderr, "--eval-trace-dir requires --pq-nav\n");
+    return 2;
+  }
   if (dump_expands_path && dump_expands_path[0]) {
     g_expand_dump = std::fopen(dump_expands_path, "wb");
     if (!g_expand_dump) {
@@ -2058,18 +2064,16 @@ int main(int argc, char** argv) {
   if (graph_in_dram && pl.diskann_layout && graph_file && graph_file[0] && hdr->n &&
       hdr->R) {
     const size_t need = (size_t)hdr->n * (size_t)hdr->R * 4;
-    int gfd = open(graph_file, O_RDONLY);
-    void* gp = MAP_FAILED;
-    if (gfd >= 0) {
-      gp = mmap(nullptr, need, PROT_READ, MAP_SHARED, gfd, 0);
-      close(gfd);
-    }
-    if (gp != MAP_FAILED) {
-      pl.set_graph_host(static_cast<const uint8_t*>(gp), need);
-      printf("diskann graph-file %s bytes=%zu mmap (host N(u), no SSD ID faults)\n",
-             graph_file, need);
+    graph_host_buf.resize(need);
+    FILE* gf = fopen(graph_file, "rb");
+    bool okg = gf && fread(graph_host_buf.data(), 1, need, gf) == need;
+    if (gf) fclose(gf);
+    if (okg) {
+      pl.set_graph_host(graph_host_buf.data(), need);
+      printf("diskann graph-file %s bytes=%zu (host N(u), no SSD ID faults)\n", graph_file,
+             need);
     } else {
-      fprintf(stderr, "WARN diskann --graph-file %s mmap failed; N(u) still from image\n",
+      fprintf(stderr, "WARN diskann --graph-file %s read failed; N(u) still from mmap\n",
               graph_file);
     }
   }
@@ -2113,6 +2117,7 @@ int main(int argc, char** argv) {
 
   Prefetch pref;
   pref.policy = parse_policy(policy_s);
+  pref.metric = metric;
   pref.budget_per_query = budget;
   pref.pin_entry = pin_entry;
   issue_qd = effective_issue_qd(issue_qd, nthreads);
@@ -2132,6 +2137,7 @@ int main(int argc, char** argv) {
   pref.direct_install = direct_install;
   pref.hide_score = hide_score;
   pref.oracle_dram = oracle_dram;
+  printf("metric=%s\n", distance_metric_name(pref.metric));
   // P2v2 is cooperative single-threaded (DAX is not safe for concurrent promote).
   if (false && pref.policy == PrefetchPolicy::P2) pref.start_async(&pl, &win);
 
@@ -2139,7 +2145,8 @@ int main(int argc, char** argv) {
     printf("P3v2 softpin W=%u budget=%zu install_top=%u fetch_top=%u page_group_b=%d "
            "install_all=%d threads=%d inflight=%d per_thread_window=%d cont_batch=%d "
            "pipe_depth=%d expand_batch=%u issue_ahead=%u slot_map=%d sync_hop=%d extent_run=%d "
-           "direct_install=%d hide_score=%s stagger_us=%u steal_sched=%d issue_qd=%u\n",
+           "direct_install=%d hide_score=%s stagger_us=%u steal_sched=%d issue_qd=%u "
+           "static_cohort=%u\n",
            pref.pipe_w, budget, pref.install_top, pref.fetch_top, (int)page_group_b,
            (int)install_all_fetched, nthreads, cont_inflight, (int)per_thread_window,
            (int)cont_batch_mode, pipe_depth, pref.expand_batch, pref.issue_ahead,
@@ -2148,7 +2155,7 @@ int main(int argc, char** argv) {
            pref.hide_score == HideScore::Bounce ? "bounce"
            : pref.hide_score == HideScore::Vmem ? "vmem"
                                                  : "window",
-           stagger_us, (int)steal_sched, issue_qd);
+           stagger_us, (int)steal_sched, issue_qd, static_cohort);
   }
 
   EntryGraph eg = load_entry(entry);
@@ -2314,8 +2321,21 @@ int main(int argc, char** argv) {
 
   std::vector<double> lat_ms;
   lat_ms.reserve(nq);
+  std::vector<double> queue_wait_ms(nq, 0.0);
+  OpenLoopSchedule arrivals(arrival_rate);
+  OpenLoopSchedule::TimePoint arrival_epoch{};
+  bool arrivals_active = false;
+  auto wait_for_request = [&](uint32_t qi) {
+    if (!arrivals_active || !arrivals.enabled())
+      return std::chrono::steady_clock::now();
+    const auto due = arrivals.wait(arrival_epoch, qi);
+    const auto started = std::chrono::steady_clock::now();
+    queue_wait_ms[qi] = OpenLoopSchedule::queue_wait_ms(due, started);
+    return due;
+  };
   double recall_sum = 0;
   uint32_t recall_n = 0;
+  std::unique_ptr<EvalTrace> eval_trace;
 
   const bool use_shared_pool =
       pref.policy == PrefetchPolicy::P3 &&
@@ -2351,6 +2371,7 @@ int main(int argc, char** argv) {
   }
 
   auto run_one_q = [&](uint32_t qi, Prefetch& lp, DramWindow& w, PageCopyPool* pool) {
+    const auto request_t0 = wait_for_request(qi);
     if (flush_window) w.flush();
     const float* qf = qbuf.data() + (size_t)qi * qdim;
     std::vector<uint8_t> qpq(hdr->pq_bytes);
@@ -2363,23 +2384,30 @@ int main(int argc, char** argv) {
         qpq[i] = (uint8_t)v;
       }
     }
-    auto tq0 = std::chrono::steady_clock::now();
-    tls_trace_qi = qi;
+    auto tq0 = arrivals_active && arrivals.enabled()
+                   ? request_t0
+                   : std::chrono::steady_clock::now();
     EntryGraph qeg = eg;
-    if (nav.loaded()) qeg.entry_id = nav.search_entry(qf, nav_l);
+    if (nav.loaded()) qeg.entry_id = nav.search_entry(qf, lp.metric, nav_l);
+    std::vector<uint32_t> committed;
     auto ids = search_one(pl, w, lp, nullptr, qeg, qf, qpq.data(), beam, k, iters, rerank,
-                          oneshot_fp, pool, &vio);
+                          oneshot_fp, pool, &vio, eval_trace ? &committed : nullptr);
     auto tq1 = std::chrono::steady_clock::now();
     double ms = std::chrono::duration<double, std::milli>(tq1 - tq0).count();
     double rec = -1;
-    if (gt_path) {
-      if (!id_map.empty()) {
-        for (uint32_t& id : ids) {
-          if (id < id_map.size()) id = id_map[id];
-        }
+    if (!id_map.empty()) {
+      for (uint32_t& id : ids) {
+        if (id < id_map.size()) id = id_map[id];
       }
+    }
+    if (gt_path) {
       auto g = load_gt_row(gt_all.data(), gt_k, qi, k);
       rec = recall_at_k(ids, g);
+    }
+    if (eval_trace) {
+      const uint64_t ns =
+          (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(tq1 - tq0).count();
+      eval_trace->record(qi, qidx[qi], ns, std::move(committed), std::move(ids));
     }
     return std::make_pair(ms, rec);
   };
@@ -2440,7 +2468,7 @@ int main(int argc, char** argv) {
       c->win.init(c->dram, dram_bytes, &c->m);
       c->win.soft_pin_neighbors = page_group_b;
       if (pref.policy == PrefetchPolicy::P3 && !use_shared_pool) {
-        c->pool.start(pref.pipe_w);
+        c->pool.start(per_thread_pool_workers(pref.pipe_w, nthreads, t));
         if (hide_warm_entry && !oracle_dram) {
           hide_warm_entry_ball(pl, c->win, c->pool, &vio, hide_warm_extras, eg.entry_id,
                               hide_warm_bytes);
@@ -2477,24 +2505,22 @@ int main(int argc, char** argv) {
     fflush(stdout);
   }
 
-  g_io_t0_ns.store(io_now_ns(), std::memory_order_relaxed);
-  std::atomic<bool> io_samp_stop{false};
-  std::thread io_samp_th;
-  if (g_io_trace_path) {
-    g_io_trace.fills.reserve(nq);
-    g_io_trace.samples.reserve(g_io_trace.max_samples);
-    io_samp_th = std::thread([&] {
-      while (!io_samp_stop.load(std::memory_order_relaxed)) {
-        io_sample_now();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-      }
-    });
+  if (eval_trace_dir && eval_trace_dir[0]) {
+    eval_trace = std::make_unique<EvalTrace>(nq, k);
+    printf("eval_trace_dir=%s nq=%u k=%u\n", eval_trace_dir, nq, k);
+    fflush(stdout);
   }
+
   const uint64_t nvme_sect0 = nvme_read_sectors();
   std::vector<int> aff_cpus;
   if (cpu_affinity) aff_cpus = list_cpu_ids();
   if (cpu_affinity && nthreads <= 1 && !aff_cpus.empty()) bind_worker_cpu(aff_cpus[0]);
   auto t0 = std::chrono::steady_clock::now();
+  arrival_epoch = t0;
+  arrivals_active = true;
+  printf("arrival_mode=%s offered_QPS=%.3f latency_includes_queue=%d\n",
+         arrivals.enabled() ? "open-loop-periodic" : "closed-loop", arrivals.rate(),
+         (int)arrivals.enabled());
   const int cb_inflight = cont_inflight > 0 ? cont_inflight : nthreads;
   const int cb_workers = nthreads > 0 ? nthreads : 1;
   const bool run_cb_sched = cont_batch_mode && cb_inflight > 0 && cb_workers > 0 &&
@@ -2516,13 +2542,10 @@ int main(int argc, char** argv) {
       return 2;
     }
     std::vector<PqQ> slots((size_t)T);
-    g_io_slots = &slots;
     lat_ms.assign(nq, 0);
     std::vector<double> recs(nq, -1);
     printf("cont_batch_sched=1 pq_endbatch=1 inflight=%d workers=%d interleave=1\n", T, W);
     fflush(stdout);
-    g_io_hub = &hub;
-    g_io_T = T;
     std::mutex sched_mu;
     std::atomic<uint32_t> next_q{0};
     std::atomic<uint32_t> finished{0};
@@ -2531,14 +2554,20 @@ int main(int argc, char** argv) {
       auto ids = pqq_finish(q, k);
       auto tq1 = std::chrono::steady_clock::now();
       lat_ms[q.qi] = std::chrono::duration<double, std::milli>(tq1 - q.t0).count();
-      if (gt_path) {
-        if (!id_map.empty()) {
-          for (uint32_t& id : ids) {
-            if (id < id_map.size()) id = id_map[id];
-          }
+      if (!id_map.empty()) {
+        for (uint32_t& id : ids) {
+          if (id < id_map.size()) id = id_map[id];
         }
+      }
+      if (gt_path) {
         auto g = load_gt_row(gt_all.data(), gt_k, q.qi, k);
         recs[q.qi] = recall_at_k(ids, g);
+      }
+      if (eval_trace) {
+        const uint64_t ns =
+            (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(tq1 - q.t0).count();
+        eval_trace->record(q.qi, qidx[q.qi], ns, std::move(q.trace_candidates),
+                           std::move(ids));
       }
       q = PqQ{};
       q.st = CbSt::Empty;
@@ -2554,12 +2583,22 @@ int main(int argc, char** argv) {
           }
         }
         if (slot < 0) break;
-        uint32_t qi = next_q.fetch_add(1, std::memory_order_relaxed);
+        uint32_t qi = next_q.load(std::memory_order_relaxed);
+        OpenLoopSchedule::TimePoint request_t0{};
+        if (arrivals.enabled()) {
+          request_t0 = arrivals.scheduled(arrival_epoch, qi);
+          const auto started = std::chrono::steady_clock::now();
+          if (started < request_t0) break;
+          queue_wait_ms[qi] = OpenLoopSchedule::queue_wait_ms(request_t0, started);
+        } else {
+          request_t0 = std::chrono::steady_clock::now();
+        }
+        qi = next_q.fetch_add(1, std::memory_order_relaxed);
         if (qi >= nq) break;
         EntryGraph qeg = eg;
         const float* qf = qbuf.data() + (size_t)qi * qdim;
-        if (nav.loaded()) qeg.entry_id = nav.search_entry(qf, nav_l);
-        pqq_init(slots[(size_t)slot], pl, win, pref, qeg, qf, qi, L);
+        if (nav.loaded()) qeg.entry_id = nav.search_entry(qf, pref.metric, nav_l);
+        pqq_init(slots[(size_t)slot], pl, win, pref, qeg, qf, qi, L, request_t0);
       }
     };
     auto pick_pq = [&]() -> int {
@@ -2605,7 +2644,14 @@ int main(int argc, char** argv) {
                   hub.submit(slots[(size_t)i].need);
               }
             }
-            std::this_thread::yield();
+            if (arrivals.enabled() && next_q.load(std::memory_order_relaxed) < nq) {
+              const auto due = arrivals.scheduled(
+                  arrival_epoch, next_q.load(std::memory_order_relaxed));
+              const auto cap = std::chrono::steady_clock::now() + std::chrono::microseconds(100);
+              std::this_thread::sleep_until(due < cap ? due : cap);
+            } else {
+              std::this_thread::yield();
+            }
             continue;
           }
           PqQ& q = slots[(size_t)idx];
@@ -2613,7 +2659,7 @@ int main(int argc, char** argv) {
           if (q.need.empty()) {
             pqq_beam(q, pl, *pref.pq, L, iters, Rlim, &hub);
             pqq_issue(q, pl, hub);
-            if (q.need.empty() || pqq_covering(hub.pipe, q.need)) pqq_rank(q, pl, hub.pipe);
+            if (q.st == CbSt::Ready || pqq_covering(hub.pipe, q.need)) pqq_rank(q, pl, hub.pipe);
           } else {
             pqq_rank(q, pl, hub.pipe);
           }
@@ -2639,9 +2685,6 @@ int main(int argc, char** argv) {
     printf("cont_batch_hub issue_n=%llu issue_pages=%llu avg_pages=%.1f\n",
            (unsigned long long)hub.issue_n, (unsigned long long)hub.issue_pages,
            hub.issue_n ? (double)hub.issue_pages / (double)hub.issue_n : 0.0);
-    g_io_hub = nullptr;
-    g_io_slots = nullptr;
-    g_io_T = 0;
   } else if (nthreads <= 1) {
     for (uint32_t qi = 0; qi < nq; ++qi) {
       auto r = run_one_q(qi, pref, win, use_shared_pool ? &shared_pool : nullptr);
@@ -2664,6 +2707,7 @@ int main(int argc, char** argv) {
     std::atomic<uint32_t> next_q{0};
     std::atomic<uint32_t> nand_inflight{0};
     std::mutex admit_mu;
+    StaticCohortGate static_gate(nq, static_cohort);
     std::vector<std::thread> ths;
     std::mutex merge_mu;
     ths.reserve((size_t)nthreads);
@@ -2675,6 +2719,7 @@ int main(int argc, char** argv) {
         }
         Prefetch lp;
         lp.policy = pref.policy;
+        lp.metric = pref.metric;
         lp.budget_per_query = pref.budget_per_query;
         lp.pin_entry = pref.pin_entry;
         lp.pipe_w = pref.pipe_w;
@@ -2718,24 +2763,38 @@ int main(int argc, char** argv) {
           hub.pipe.direct_install = lp.direct_install;
           hub.pipe.score = lp.hide_score;
           std::vector<PqQ> slots((size_t)D);
+          std::vector<uint64_t> detached_qd_tokens;
           uint32_t next_qi = (uint32_t)t;
           auto finish_local = [&](PqQ& q) {
             auto ids = pqq_finish(q, k);
             auto tq1 = std::chrono::steady_clock::now();
             lat_ms[q.qi] = std::chrono::duration<double, std::milli>(tq1 - q.t0).count();
-            if (gt_path) {
-              if (!id_map.empty()) {
-                for (uint32_t& id : ids) {
-                  if (id < id_map.size()) id = id_map[id];
-                }
+            if (!id_map.empty()) {
+              for (uint32_t& id : ids) {
+                if (id < id_map.size()) id = id_map[id];
               }
+            }
+            if (gt_path) {
               auto g = load_gt_row(gt_all.data(), gt_k, q.qi, k);
               recs[q.qi] = recall_at_k(ids, g);
             }
-            if (q.nand_held) {
-              nand_inflight.fetch_sub(1, std::memory_order_relaxed);
-              q.nand_held = false;
+            if (eval_trace) {
+              const uint64_t ns = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                      tq1 - q.t0)
+                                      .count();
+              eval_trace->record(q.qi, qidx[q.qi], ns, std::move(q.trace_candidates),
+                                 std::move(ids));
             }
+            if (q.nand_held) {
+              if (hub.token_pending(q.nand_tok)) {
+                detached_qd_tokens.push_back(q.nand_tok);
+              } else {
+                nand_inflight.fetch_sub(1, std::memory_order_relaxed);
+              }
+              q.nand_held = false;
+              q.nand_tok = 0;
+            }
+            if (!static_gate.complete(q.qi)) std::abort();
             q = PqQ{};
             q.st = CbSt::Empty;
           };
@@ -2744,15 +2803,19 @@ int main(int argc, char** argv) {
               return false;
             nand_inflight.fetch_add(1, std::memory_order_relaxed);
             q.nand_held = true;
+            const size_t toks_before = q.fill_toks.size();
             pqq_issue(q, pl, hub, /*stall=*/false);
-            if (q.need.empty()) {
+            const bool covered = pqq_covering(hub.pipe, q.need);
+            const bool token_added = q.fill_toks.size() > toks_before;
+            if (token_added) q.nand_tok = q.fill_toks.back();
+            if (!issue_consumes_qd(q.need.empty(), covered, token_added)) {
               nand_inflight.fetch_sub(1, std::memory_order_relaxed);
               q.nand_held = false;
-              return true;
-            }
-            if (q.fill_toks.empty()) {
-              nand_inflight.fetch_sub(1, std::memory_order_relaxed);
-              q.nand_held = false;
+              q.nand_tok = 0;
+              if (q.need.empty() || covered) {
+                q.st = CbSt::Ready;
+                return true;
+              }
               q.st = CbSt::Hold;
               return false;
             }
@@ -2761,12 +2824,41 @@ int main(int argc, char** argv) {
           if (steal_sched) {
             if (t == 0) {
               printf("steal_sched=1 depth=%d threads=%d shared_pool=1 issue_qd=%u "
-                     "admit_serial=1\n",
-                     D, nthreads, issue_qd);
+                     "admit_serial=1 static_cohort=%u\n",
+                     D, nthreads, issue_qd, static_cohort);
               fflush(stdout);
             }
+            HostStallCause active_stall = HostStallCause::None;
+            auto stall_started = std::chrono::steady_clock::now();
+            auto finish_active_stall = [&](std::chrono::steady_clock::time_point now) {
+              if (active_stall == HostStallCause::None) return false;
+              tls_metrics->note_host_stall(
+                  active_stall,
+                  (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+                      now - stall_started)
+                      .count());
+              active_stall = HostStallCause::None;
+              return true;
+            };
             for (;;) {
+              const auto loop_started = std::chrono::steady_clock::now();
               hub.pump();
+              for (auto it = detached_qd_tokens.begin(); it != detached_qd_tokens.end();) {
+                if (hub.token_pending(*it)) {
+                  ++it;
+                } else {
+                  nand_inflight.fetch_sub(1, std::memory_order_relaxed);
+                  it = detached_qd_tokens.erase(it);
+                }
+              }
+              for (PqQ& pending : slots) {
+                if (should_release_qd(pending.nand_held,
+                                      hub.token_pending(pending.nand_tok))) {
+                  nand_inflight.fetch_sub(1, std::memory_order_relaxed);
+                  pending.nand_held = false;
+                  pending.nand_tok = 0;
+                }
+              }
               CbSt stbuf[8];
               bool cov[8] = {};
               for (int i = 0; i < D; ++i) {
@@ -2774,34 +2866,95 @@ int main(int argc, char** argv) {
                 if (stbuf[i] == CbSt::Wait || stbuf[i] == CbSt::Ready)
                   cov[i] = pqq_covering(hub.pipe, slots[(size_t)i].need);
               }
-              const bool has_more = next_q.load(std::memory_order_relaxed) < nq;
-              const bool qd_ok =
-                  issue_qd_ok(nand_inflight.load(std::memory_order_relaxed), issue_qd);
-              auto dec = steal_decide(stbuf, cov, D, has_more, qd_ok);
-              if (dec.act == Pipe2Act::Done) break;
+              const uint32_t next_value = next_q.load(std::memory_order_relaxed);
+              const bool has_more = next_value < nq;
+              const bool cohort_ready = has_more && static_gate.can_admit(next_value);
+              const bool next_due = cohort_ready &&
+                  (!arrivals.enabled() || std::chrono::steady_clock::now() >=
+                                             arrivals.scheduled(arrival_epoch, next_value));
+              const uint32_t inflight_now = nand_inflight.load(std::memory_order_relaxed);
+              note_scheduler_inflight(tls_metrics, inflight_now);
+              const bool qd_ok = issue_qd_ok(inflight_now, issue_qd);
+              auto dec = steal_decide(stbuf, cov, D, next_due, qd_ok);
+              const auto decision_time = std::chrono::steady_clock::now();
+              const bool continued_stall = finish_active_stall(decision_time);
+              if (should_wait_for_detached_qd(dec.act, detached_qd_tokens.size())) {
+                std::this_thread::yield();
+                continue;
+              }
+              if (dec.act == Pipe2Act::Done) {
+                if (has_more) {
+                  if (!cohort_ready) {
+                    std::this_thread::yield();
+                    continue;
+                  }
+                  const auto due = arrivals.scheduled(arrival_epoch, next_value);
+                  const auto cap = std::chrono::steady_clock::now() +
+                                   std::chrono::microseconds(100);
+                  std::this_thread::sleep_until(due < cap ? due : cap);
+                  continue;
+                }
+                break;
+              }
               PqQ& q = slots[(size_t)dec.slot];
               if (dec.act == Pipe2Act::Pump) {
+                const bool fill_pending = hub.any_token_pending(q.fill_toks);
+                active_stall = classify_host_stall(dec.act, q.st, fill_pending);
+                if (!continued_stall && active_stall != HostStallCause::None) {
+                  tls_metrics->note_host_stall(
+                      active_stall,
+                      (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+                          decision_time - loop_started)
+                          .count());
+                }
+                stall_started = decision_time;
+                if (query_needs_refill(q.st, cov[(size_t)dec.slot],
+                                       hub.any_token_pending(q.fill_toks))) {
+                  q.st = CbSt::Hold;
+                }
                 std::this_thread::yield();
                 continue;
               }
               if (dec.act == Pipe2Act::Fill) {
                 uint32_t qi = 0;
-                {
-                  std::lock_guard<std::mutex> g(admit_mu);
-                  qi = next_q.fetch_add(1, std::memory_order_relaxed);
-                  if (qi >= nq) continue;
+                const auto admitted = reserve_ready_then_prepare(
+                    next_q, nq, admit_mu,
+                    [&](uint32_t candidate_qi) {
+                      return static_gate.can_admit(candidate_qi) &&
+                             (!arrivals.enabled() ||
+                              std::chrono::steady_clock::now() >=
+                                  arrivals.scheduled(arrival_epoch, candidate_qi));
+                    },
+                    [&](uint32_t reserved_qi) {
+                  qi = reserved_qi;
+                  const auto request_t0 = wait_for_request(qi);
                   if (flush_window) tw->flush();
                   const float* qf = qbuf.data() + (size_t)qi * qdim;
                   EntryGraph qeg = eg;
-                  if (nav.loaded()) qeg.entry_id = nav.search_entry(qf, nav_l);
-                  pqq_init(q, pl, *tw, lp, qeg, qf, qi, L);
-                }
+                  if (nav.loaded()) qeg.entry_id = nav.search_entry(qf, lp.metric, nav_l);
+                  pqq_init(q, pl, *tw, lp, qeg, qf, qi, L, request_t0);
+                });
+                if (admitted != ReserveResult::Prepared) continue;
                 pqq_beam(q, pl, *lp.pq, L, iters, Rlim, &hub);
                 if (!try_issue(q)) q.st = CbSt::Hold;
                 continue;
               }
               if (dec.act == Pipe2Act::Issue) {
-                if (!try_issue(q)) q.st = CbSt::Hold;
+                if (!try_issue(q)) {
+                  q.st = CbSt::Hold;
+                  bool alternate = false;
+                  for (int i = 0; i < D; ++i) {
+                    if ((has_more && stbuf[i] == CbSt::Empty) ||
+                        ((stbuf[i] == CbSt::Wait || stbuf[i] == CbSt::Ready) && cov[i])) {
+                      alternate = true;
+                      break;
+                    }
+                  }
+                  if (!alternate) {
+                    active_stall = HostStallCause::SlotBackpressure;
+                    stall_started = std::chrono::steady_clock::now();
+                  }
+                }
                 continue;
               }
               if (!pqq_covering(hub.pipe, q.need)) continue;
@@ -2830,17 +2983,31 @@ int main(int argc, char** argv) {
                 if (stbuf[i] == CbSt::Wait || stbuf[i] == CbSt::Ready)
                   cov[i] = pqq_covering(hub.pipe, slots[(size_t)i].need);
               }
-              auto dec = pipe2_decide(stbuf, cov, D, next_qi < nq);
-              if (dec.act == Pipe2Act::Done) break;
+              const bool has_more = next_qi < nq;
+              const bool next_due = has_more &&
+                  (!arrivals.enabled() || std::chrono::steady_clock::now() >=
+                                             arrivals.scheduled(arrival_epoch, next_qi));
+              auto dec = pipe2_decide(stbuf, cov, D, next_due);
+              if (dec.act == Pipe2Act::Done) {
+                if (has_more) {
+                  const auto due = arrivals.scheduled(arrival_epoch, next_qi);
+                  const auto cap = std::chrono::steady_clock::now() +
+                                   std::chrono::microseconds(100);
+                  std::this_thread::sleep_until(due < cap ? due : cap);
+                  continue;
+                }
+                break;
+              }
               PqQ& q = slots[(size_t)dec.slot];
               if (dec.act == Pipe2Act::Fill) {
                 uint32_t qi = next_qi;
                 next_qi += (uint32_t)nthreads;
+                const auto request_t0 = wait_for_request(qi);
                 if (flush_window) tw->flush();
                 const float* qf = qbuf.data() + (size_t)qi * qdim;
                 EntryGraph qeg = eg;
-                if (nav.loaded()) qeg.entry_id = nav.search_entry(qf, nav_l);
-                pqq_init(q, pl, *tw, lp, qeg, qf, qi, L);
+                if (nav.loaded()) qeg.entry_id = nav.search_entry(qf, lp.metric, nav_l);
+                pqq_init(q, pl, *tw, lp, qeg, qf, qi, L, request_t0);
                 pqq_beam(q, pl, *lp.pq, L, iters, Rlim, &hub);
                 pqq_issue(q, pl, hub, /*stall=*/true);
                 continue;
@@ -2850,6 +3017,12 @@ int main(int argc, char** argv) {
                 if (tls_metrics) {
                   tls_metrics->device_fill_ns += wns;
                   tls_metrics->crit_wait_ns += wns;
+                }
+                const bool covering = pqq_covering(hub.pipe, q.need);
+                if (query_needs_refill(q.st, covering,
+                                       hub.any_token_pending(q.fill_toks))) {
+                  uint64_t tok = hub.submit_block(q.need);
+                  if (tok) q.fill_toks.push_back(tok);
                 }
                 continue;
               }
@@ -2902,12 +3075,8 @@ int main(int argc, char** argv) {
       metrics.queries++;
     }
   }
-  io_samp_stop.store(true, std::memory_order_relaxed);
-  if (io_samp_th.joinable()) io_samp_th.join();
-  g_io_hub = nullptr;
-  g_io_slots = nullptr;
-  g_io_T = 0;
   auto t1 = std::chrono::steady_clock::now();
+  arrivals_active = false;
   if (nthreads > 1) {
     for (auto& c : thr_ctx) {
       metrics.add_from(c->m);
@@ -2916,6 +3085,10 @@ int main(int argc, char** argv) {
     }
   }
   if (use_shared_pool) shared_pool.stop_join();
+  if (eval_trace && !eval_trace->finish(eval_trace_dir)) {
+    fprintf(stderr, "failed to finish evaluation trace in %s\n", eval_trace_dir);
+    return 2;
+  }
   const uint64_t nvme_sect1 = nvme_read_sectors();
   metrics.nvme_read_bytes =
       nvme_sect1 >= nvme_sect0 ? (nvme_sect1 - nvme_sect0) * 512ull : 0;
@@ -2931,7 +3104,12 @@ int main(int argc, char** argv) {
   mean_lat /= lat_ms.empty() ? 1 : lat_ms.size();
   double p50 = percentile(lat_ms, 0.50);
   double p90 = percentile(lat_ms, 0.90);
+  double p95 = percentile(lat_ms, 0.95);
   double p99 = percentile(lat_ms, 0.99);
+  double mean_queue_wait = 0;
+  for (double x : queue_wait_ms) mean_queue_wait += x;
+  mean_queue_wait /= queue_wait_ms.empty() ? 1 : queue_wait_ms.size();
+  double p95_queue_wait = percentile(queue_wait_ms, 0.95);
   double recall = recall_n ? recall_sum / recall_n : -1.0;
   double hit_pct = 0;
   uint64_t acc = metrics.dram_hits + metrics.ssd_misses;
@@ -2945,7 +3123,10 @@ int main(int argc, char** argv) {
   printf("wall_s=%.3f throughput_QPS=%.2f\n", sec, qps);
   printf("cxl_ssd_to_dram_promote_GBps=%.3f promote_bytes=%llu target=12.0\n", promote_gbs,
          (unsigned long long)metrics.promote_bytes);
-  printf("latency_ms mean=%.3f p50=%.3f p90=%.3f p99=%.3f\n", mean_lat, p50, p90, p99);
+  printf("latency_ms mean=%.3f p50=%.3f p90=%.3f p95=%.3f p99=%.3f\n",
+         mean_lat, p50, p90, p95, p99);
+  printf("queue_wait_ms_mean=%.3f queue_wait_ms_p95=%.3f\n", mean_queue_wait,
+         p95_queue_wait);
   if (recall_n) printf("recall@%u=%.4f\n", k, recall);
   printf("cxl_dram_hit_pct=%.2f\n", hit_pct);
   {
@@ -2962,16 +3143,6 @@ int main(int argc, char** argv) {
     }
   }
   metrics.print();
-  if (g_io_trace_path) {
-    char csv[1024];
-    snprintf(csv, sizeof(csv), "%s.csv", g_io_trace_path);
-    if (g_io_trace.dump_csv(csv)) {
-      printf("io_trace path=%s fills=%zu peak_sw_pages=%u\n", csv, g_io_trace.fills.size(),
-             g_io_trace.peak_sw_pages());
-    } else {
-      fprintf(stderr, "io_trace dump failed %s\n", csv);
-    }
-  }
   {
     const double nvme_gbs = sec > 0 ? (double)metrics.nvme_read_bytes / 1e9 / sec : 0;
     const double peak = 1.560;  // single-disk rnd PREFETCH_BATCH; dual 256k-page peak is 1.744

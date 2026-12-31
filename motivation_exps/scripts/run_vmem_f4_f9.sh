@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$(cd "$ROOT/.." && pwd)/datasets}
 cd "$ROOT"
 make -j
-DIR="${DIR:-/mnt/disk0/chukexin_motivation/data/laion1m_200k}"
+DIR="${DIR:-$CXL_ANNS_DATA/data/laion1m_200k}"
 LOG="$ROOT/results/vmem_f4_f9_$(date +%Y%m%d_%H%M%S).log"
 NQ="${NQ:-16}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-8}"

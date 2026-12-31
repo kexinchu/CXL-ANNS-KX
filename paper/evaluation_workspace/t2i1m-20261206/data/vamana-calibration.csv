@@ -1,7 +1,0 @@
-dataset,kernel,L,queries,hits,recall_at_10,independent_fp32_candidate_evaluations,insufficient_queries,recall_gate_passed,selected,split,performance_result
-T2I-1M-prefix-of-T2I-10M,Vamana/PQ,50,2000,16247,0.81235,100000,0,False,False,calibration,False
-T2I-1M-prefix-of-T2I-10M,Vamana/PQ,100,2000,17992,0.8996,200000,0,False,False,calibration,False
-T2I-1M-prefix-of-T2I-10M,Vamana/PQ,200,2000,19034,0.9517,400000,0,True,True,calibration,False
-T2I-1M-prefix-of-T2I-10M,Vamana/PQ,400,2000,19586,0.9793,800000,0,True,False,calibration,False
-T2I-1M-prefix-of-T2I-10M,Vamana/PQ,800,2000,19855,0.99275,1600000,0,True,False,calibration,False
-T2I-1M-prefix-of-T2I-10M,Vamana/PQ,1600,2000,19948,0.9974,3200000,0,True,False,calibration,False

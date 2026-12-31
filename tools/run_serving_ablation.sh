@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Cold E7 leave-one-out on T2I. Requires serve_vmem.env (and pagebin env if PAGEBIN=1).
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=${SRV:-/mnt/disk0/chukexin_motivation/serving_t2i_10m}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=${SRV:-$CXL_ANNS_DATA/serving_t2i_10m}
 OUT=${OUT:-$ROOT/results/paper_figs/e7_ablation.csv}
 BIN=${BIN:-$ROOT/serving/search_beam}
 BEAM=${BEAM:-300}

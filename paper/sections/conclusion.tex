@@ -1,4 +1,0 @@
-\section{Conclusion}
-\label{sec:concl}
-
-\sys{} exposes candidate commitment as a scheduling boundary for graph ANNS over Flash-backed CXL memory. The runtime joins the known vector-page dependency with explicit Flash issue and reranking readiness: pages are deduplicated, reused, and coalesced, and independent queries run while a committed query waits. On the FPGA-emulated device across three 10M-vector datasets, it delivers $1.83$--$2.45\times$ the throughput of demand fetching at matched recall and equal search threads, using more active-query slots.

@@ -254,8 +254,12 @@ inline void hide_issue(HideInflight& inf, DramWindow& win, Placement& pl, PageCo
     if (use_window && win.is_resident(pl.ssd_base, pl.ssd_base + p, 1)) continue;
     miss.push_back(p);
   }
+  const uint64_t requested_pages = miss.size();
   if (extent_run) hide_extent_run(miss, pb, 32);
-  if (miss.empty()) return;
+  if (miss.empty()) {
+    if (m) m->note_pf_issue_event(requested_pages, 0);
+    return;
+  }
   inf.clear();
   inf.direct = direct && !prefetch_only;
   if (prefetch_only) {
@@ -272,7 +276,10 @@ inline void hide_issue(HideInflight& inf, DramWindow& win, Placement& pl, PageCo
       inf.dests.push_back(d);
       inf.frames.push_back(fr);
     }
-    if (inf.pages.empty()) return;
+    if (inf.pages.empty()) {
+      if (m) m->note_pf_issue_event(requested_pages, 0);
+      return;
+    }
   } else {
     inf.pages = std::move(miss);
     inf.host_n = inf.pages.size();
@@ -330,6 +337,7 @@ inline void hide_issue(HideInflight& inf, DramWindow& win, Placement& pl, PageCo
   }
   pool.submit_fns(std::move(jobs));
   if (m) {
+    m->note_pf_issue_event(requested_pages, inf.pages.size());
     m->note_fetched_pages(inf.pages.size());
     m->promote_bytes += inf.pages.size() * pb;
     m->prefetch_pages += inf.pages.size();
@@ -353,23 +361,6 @@ struct HidePipe {
   HideScore score = HideScore::Window;
   uint64_t next_tok = 1;
   std::function<void()> after_pump;
-  std::function<void()> on_inflight;
-  uint32_t last_miss_n = 0;
-  uint32_t last_issue_n = 0;
-
-  uint32_t active_slots() const {
-    uint32_t n = 0;
-    for (int s = 0; s < kSlots; ++s)
-      if (slot[s].active) n++;
-    return n;
-  }
-
-  uint32_t active_pages() const {
-    uint32_t n = 0;
-    for (int s = 0; s < kSlots; ++s)
-      if (slot[s].active) n += (uint32_t)slot[s].pages.size();
-    return n;
-  }
 
   bool use_window() const { return score == HideScore::Window; }
 
@@ -390,6 +381,22 @@ struct HidePipe {
         if (slot[s].pages[i] != p) continue;
         if (slot[s].ready && slot[s].ready[i].load(std::memory_order_acquire)) return true;
       }
+    }
+    return false;
+  }
+
+  // QD follows the physical copy wave, not the lifetime of the query that
+  // issued it.  A slot may not have been pumped yet, so inspect the worker
+  // ready flags rather than relying only on ready_n.
+  bool token_pending(uint64_t tok) const {
+    if (!tok) return false;
+    for (int s = 0; s < kSlots; ++s) {
+      if (!slot[s].active || slot[s].tok != tok) continue;
+      if (!slot[s].ready) return true;
+      for (size_t i = 0; i < slot[s].pages.size(); ++i) {
+        if (!slot[s].ready[i].load(std::memory_order_acquire)) return true;
+      }
+      return false;
     }
     return false;
   }
@@ -494,7 +501,6 @@ struct HidePipe {
       if (use_window() && slot[i].active && slot[i].ready_n >= slot[i].pages.size())
         slot[i].clear();
     }
-    if (on_inflight) on_inflight();
   }
 
   uint64_t wait_all() {
@@ -508,43 +514,35 @@ struct HidePipe {
   uint64_t wait_covering(const std::vector<uint64_t>& need,
                          std::vector<uint64_t>* extra_toks = nullptr) {
     if (need.empty()) return 0;
-    std::unordered_set<uint64_t> nset(need.begin(), need.end());
+    const uint64_t bp_before = m ? m->slot_backpressure_wait_ns : 0;
     auto t0 = std::chrono::steady_clock::now();
     for (;;) {
       pump();
-      for (auto it = nset.begin(); it != nset.end();) {
-        if (covers(*it))
-          it = nset.erase(it);
-        else
-          ++it;
+      if (covers(need)) break;
+      std::vector<uint64_t> orphans;
+      orphans.reserve(need.size());
+      for (uint64_t p : need) {
+        if (!covers(p) && !page_in_slot(p)) orphans.push_back(p);
       }
-      if (nset.empty()) break;
-      if (!use_window()) {
-        std::vector<uint64_t> orphans;
-        orphans.reserve(nset.size());
-        for (uint64_t p : nset) {
-          if (!page_in_slot(p)) orphans.push_back(p);
-        }
-        if (!orphans.empty()) {
-          uint64_t t = issue(orphans, /*ttl=*/128, /*stall_if_full=*/true);
-          if (t && extra_toks) extra_toks->push_back(t);
-          continue;
-        }
+      if (!orphans.empty()) {
+        uint64_t t = issue(orphans, /*ttl=*/128, /*stall_if_full=*/true);
+        if (t && extra_toks) extra_toks->push_back(t);
+        continue;
       }
       if (after_pump) after_pump();
-      bool infl = false;
-      for (int s = 0; s < kSlots; ++s) {
-        if (slot[s].active) {
-          infl = true;
-          break;
-        }
-      }
-      if (!infl) break;
       std::this_thread::yield();
     }
     pump();
     auto t1 = std::chrono::steady_clock::now();
-    return (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
+    const uint64_t total = (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(
+                               t1 - t0)
+                               .count();
+    if (m) {
+      const uint64_t bp_after = m->slot_backpressure_wait_ns;
+      const uint64_t nested_bp = bp_after >= bp_before ? bp_after - bp_before : 0;
+      m->note_coverage_wait(total > nested_bp ? total - nested_bp : 0);
+    }
+    return total;
   }
 
   HideInflight& free_or_older() {
@@ -580,6 +578,7 @@ struct HidePipe {
       }
     }
     if (!dst && stall_if_full) {
+      auto stall_t0 = std::chrono::steady_clock::now();
       if (!use_window()) {
         while (!dst) {
           pump();
@@ -601,14 +600,17 @@ struct HidePipe {
         hide_wait(slot[best], *win, *pool, after_pump ? &after_pump : nullptr, score);
         dst = &slot[best];
       }
+      if (m) {
+        auto stall_t1 = std::chrono::steady_clock::now();
+        m->note_slot_backpressure_wait(
+            (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(stall_t1 - stall_t0)
+                .count());
+      }
     }
     if (!dst) return 0;
     if (miss.size() > 1024) miss.resize(1024);
-    last_miss_n = (uint32_t)miss.size();
     hide_issue(*dst, *win, *pl, *pool, vio, miss, ttl, m, lookahead, extent_run,
                use_window() && direct_install, score == HideScore::Vmem, use_window());
-    last_issue_n = dst->active ? (uint32_t)dst->pages.size() : 0;
-    if (on_inflight) on_inflight();
     if (!dst->active) return 0;
     dst->tok = next_tok++;
     return dst->tok;

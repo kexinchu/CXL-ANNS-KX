@@ -5,8 +5,11 @@ import os
 import struct
 import sys
 import time
+from pathlib import Path
 
-SRC = "/mnt/disk0/chukexin_motivation/serving_t2i_10m/pagebin_image.bin"
+ROOT = Path(__file__).resolve().parents[1]
+DATA = Path(os.environ.get("CXL_ANNS_DATA", ROOT / "datasets"))
+SRC = str(DATA / "serving_t2i_10m" / "pagebin_image.bin")
 DST = "/dev/vmem0"
 OFF = 450971566080
 MAGIC = 0x314e415843

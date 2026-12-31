@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Packed baseline vs starBFS-nbrblock packed + page-group B. Sequential warm (no layout thrash).
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-OUT=/mnt/disk0/chukexin_motivation/serving_25m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+OUT=$CXL_ANNS_DATA/serving_25m
 RES="$ROOT/results"
 source "$ROOT/tools/cap_enforce.sh"
 

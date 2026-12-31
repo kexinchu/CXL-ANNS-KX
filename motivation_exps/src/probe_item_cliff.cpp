@@ -20,11 +20,17 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <numeric>
 #include <string>
 #include <vector>
+
+static std::string data_root() {
+  const char* env = std::getenv("CXL_ANNS_DATA");
+  return (env && env[0]) ? env : "datasets";
+}
 
 static constexpr uint64_t kCxanMagic = 0x314e415843ull;
 static constexpr uint64_t kT2IOff = 450971566080ull;  // 420 GiB pagebin
@@ -244,13 +250,16 @@ int main() {
   const size_t page = size_t(::sysconf(_SC_PAGESIZE));
   const int nprobe = 400;
 
+  const std::string root = data_root();
+  const std::string t2i_path = root + "/data/text2image_10m/base.10M.fbin";
+  const std::string laion_path = root + "/diskann_data_laion25m/base.bin";
   ItemFile t2i {
       "T2I-10M",
-      "/mnt/disk0/chukexin_motivation/data/text2image_10m/base.10M.fbin",
+      t2i_path.c_str(),
       200, 10000000, 8, 800};
   ItemFile laion {
       "LAION-10M",
-      "/mnt/disk0/chukexin_motivation/diskann_data_laion25m/base.bin",
+      laion_path.c_str(),
       512, 10000000, 8, 2048};
 
   for (ItemFile* ds : {&laion, &t2i}) {

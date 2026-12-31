@@ -2,8 +2,9 @@
 # Host-DRAM Oracle (--oracle-dram --image FILE). Does not run PipeANN.
 # T2I uses the same packed image as compare_10m_oracle_T*_nq500.log.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-BIN=${BIN:-$ROOT/.worktrees/eval-flashanns-10m/serving/search_beam}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+BIN=${BIN:-$ROOT/serving/search_beam}
 OUT=${OUT:-$ROOT/results/eval/oracle_host_dram}
 STAMP=${STAMP:-$(date +%Y%m%d_%H%M%S)}
 RUN=$OUT/raw/$STAMP
@@ -81,35 +82,35 @@ if row["nvme_read_B"] not in (None, 0):
 PY
 }
 
-t2i_image=/mnt/disk0/chukexin_motivation/serving_t2i_10m/diskann_t2i_10m.bin
-t2i_graph=/mnt/disk0/chukexin_motivation/serving_t2i_10m/diskann_t2i_10m.graph.bin
-t2i_nav=/root/chukexin/CXL-ANNS-KX/results/paper_figs/nav_10k.bin
-t2i_entry=/mnt/disk0/chukexin_motivation/serving_t2i_10m/serving_entry_t2i_10m_pagebin.bin
-t2i_q=/mnt/disk0/chukexin_motivation/serving_t2i_10m/query_10k.fbin
-t2i_gt=/mnt/disk0/chukexin_motivation/serving_t2i_10m/gt_10k_k10.ibin
-t2i_id=/mnt/disk0/chukexin_motivation/serving_t2i_10m/new_to_old_pagebin.bin
-t2i_piv=/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_pivots.bin
-t2i_cmp=/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_compressed.bin
+t2i_image=$CXL_ANNS_DATA/serving_t2i_10m/diskann_t2i_10m.bin
+t2i_graph=$CXL_ANNS_DATA/serving_t2i_10m/diskann_t2i_10m.graph.bin
+t2i_nav=$ROOT/results/paper_figs/nav_10k.bin
+t2i_entry=$CXL_ANNS_DATA/serving_t2i_10m/serving_entry_t2i_10m_pagebin.bin
+t2i_q=$CXL_ANNS_DATA/serving_t2i_10m/query_10k.fbin
+t2i_gt=$CXL_ANNS_DATA/serving_t2i_10m/gt_10k_k10.ibin
+t2i_id=$CXL_ANNS_DATA/serving_t2i_10m/new_to_old_pagebin.bin
+t2i_piv=$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_pivots.bin
+t2i_cmp=$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_compressed.bin
 
-yfcc_image=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/diskann_yfcc_10m.bin
-yfcc_graph=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/diskann_yfcc_10m.graph.bin
-yfcc_nav=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/nav_10k.bin
-yfcc_entry=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/serving_entry_yfcc_10m_pagebin.bin
-yfcc_q=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/query_10k.fbin
-yfcc_gt=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/gt_10k_k10.ibin
-yfcc_id=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/new_to_old_pagebin.bin
-yfcc_piv=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/index_pq64_pq_pivots.bin
-yfcc_cmp=/mnt/disk0/chukexin_motivation/serving_yfcc_10m/index_pq64_pq_compressed.bin
+yfcc_image=$CXL_ANNS_DATA/serving_yfcc_10m/diskann_yfcc_10m.bin
+yfcc_graph=$CXL_ANNS_DATA/serving_yfcc_10m/diskann_yfcc_10m.graph.bin
+yfcc_nav=$CXL_ANNS_DATA/serving_yfcc_10m/nav_10k.bin
+yfcc_entry=$CXL_ANNS_DATA/serving_yfcc_10m/serving_entry_yfcc_10m_pagebin.bin
+yfcc_q=$CXL_ANNS_DATA/serving_yfcc_10m/query_10k.fbin
+yfcc_gt=$CXL_ANNS_DATA/serving_yfcc_10m/gt_10k_k10.ibin
+yfcc_id=$CXL_ANNS_DATA/serving_yfcc_10m/new_to_old_pagebin.bin
+yfcc_piv=$CXL_ANNS_DATA/serving_yfcc_10m/index_pq64_pq_pivots.bin
+yfcc_cmp=$CXL_ANNS_DATA/serving_yfcc_10m/index_pq64_pq_compressed.bin
 
-laion_image=/mnt/disk0/chukexin_motivation/serving_laion_10m/diskann_laion_10m.bin
-laion_graph=/mnt/disk0/chukexin_motivation/serving_laion_10m/diskann_laion_10m.graph.bin
-laion_nav=/mnt/disk0/chukexin_motivation/serving_laion_10m/nav_10k.bin
-laion_entry=/mnt/disk0/chukexin_motivation/serving_laion_10m/serving_entry_laion_10m_pagebin.bin
-laion_q=/mnt/disk0/chukexin_motivation/serving_laion_10m/query_10k.fbin
-laion_gt=/mnt/disk0/chukexin_motivation/serving_laion_10m/gt_10k_k10.ibin
-laion_id=/mnt/disk0/chukexin_motivation/serving_laion_10m/new_to_old_pagebin.bin
-laion_piv=/mnt/disk0/chukexin_motivation/serving_laion_10m/index_pq64_pq_pivots.bin
-laion_cmp=/mnt/disk0/chukexin_motivation/serving_laion_10m/index_pq64_pq_compressed.bin
+laion_image=$CXL_ANNS_DATA/serving_laion_10m/diskann_laion_10m.bin
+laion_graph=$CXL_ANNS_DATA/serving_laion_10m/diskann_laion_10m.graph.bin
+laion_nav=$CXL_ANNS_DATA/serving_laion_10m/nav_10k.bin
+laion_entry=$CXL_ANNS_DATA/serving_laion_10m/serving_entry_laion_10m_pagebin.bin
+laion_q=$CXL_ANNS_DATA/serving_laion_10m/query_10k.fbin
+laion_gt=$CXL_ANNS_DATA/serving_laion_10m/gt_10k_k10.ibin
+laion_id=$CXL_ANNS_DATA/serving_laion_10m/new_to_old_pagebin.bin
+laion_piv=$CXL_ANNS_DATA/serving_laion_10m/index_pq64_pq_pivots.bin
+laion_cmp=$CXL_ANNS_DATA/serving_laion_10m/index_pq64_pq_compressed.bin
 
 cmd=${1:-help}
 echo "OUT=$RUN BIN=$BIN" | tee "$RUN/README.txt"

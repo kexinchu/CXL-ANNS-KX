@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Dual-disk true-cold peak + T=1 sanity + T=4-only QD. Does not change CLI defaults.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "$ROOT/tools/cxl_anns_hw.sh"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 BIN=$ROOT/serving/search_beam
 PROBE=$ROOT/serving/tools/vmem_bw_probe
-DUAL_KO=${DUAL_KO:-/root/chukexin/mem2nvme/host/vmem_sw.ko.6.18-dual}
+DUAL_KO=${DUAL_KO:-$ROOT/third_party/mem2nvme/host/vmem_sw.ko}
 OUT=$ROOT/results/paper_figs
 PAGEBIN_OFF=450971566080
 
@@ -14,9 +17,9 @@ reload_dual() {
     rmmod vmem_sw
   fi
   insmod "$DUAL_KO" \
-    nvme_devs=/dev/nvme1n1,/dev/nvme2n1 \
-    target_bdfs=0000:d8:00.0,0000:d9:00.0 \
-    expected_ssd_sizes_bytes=1920383410176,1920383410176 \
+    nvme_devs="$CXL_ANNS_NVME_DEVS" \
+    target_bdfs="$CXL_ANNS_TARGET_BDFS" \
+    expected_ssd_sizes_bytes="$CXL_ANNS_SSD_SIZES" \
     ram_size_gib=28 cache_size_gib=4 stripe_size_mib=2
   local i
   for i in $(seq 1 80); do

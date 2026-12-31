@@ -2,10 +2,11 @@
 # Run motivation on /dev/vmem0 unified address space (+ Montage CXL identity).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$(cd "$ROOT/.." && pwd)/datasets}
 cd "$ROOT"
 make -j
 
-DIR="${DIR:-/mnt/disk0/chukexin_motivation/data/laion1m}"
+DIR="${DIR:-$CXL_ANNS_DATA/data/laion1m}"
 LOG="$ROOT/results/vmem_laion_$(date +%Y%m%d_%H%M%S).log"
 MAX_N="${MAX_N:-200000}"   # populate subset first; full = 984133
 NQ="${NQ:-40}"

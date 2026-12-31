@@ -2,10 +2,13 @@
 # T=1 e1a1 at 100 MiB vmem cache (≈1/20 of 1.91 GiB 1M image).
 # Reloads vmem_sw only (not vmem.ko). Does not write 420/460/900.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-MEM2=/root/chukexin/mem2nvme
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "$ROOT/tools/cxl_anns_hw.sh"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+MEM2=${MEM2:-$ROOT/third_party/mem2nvme}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=$OUT/nav_1m_10k.bin
 MAP=$SRV/id_to_slot_1m_cooccur.bin
@@ -24,9 +27,9 @@ reload_100mb() {
   fi
   lsmod | awk '{print $1}' | grep -qx vmem_sw && rmmod vmem_sw
   insmod "$MEM2/host/vmem_sw.ko" \
-    nvme_devs=/dev/nvme1n1,/dev/nvme2n1 \
-    target_bdfs=0000:d8:00.0,0000:d9:00.0 \
-    expected_ssd_sizes_bytes=1920383410176,1920383410176 \
+    nvme_devs="$CXL_ANNS_NVME_DEVS" \
+    target_bdfs="$CXL_ANNS_TARGET_BDFS" \
+    expected_ssd_sizes_bytes="$CXL_ANNS_SSD_SIZES" \
     ram_size_gib=28 stripe_size_mib=2 cache_size_mib=100
   sleep 0.4
   local lim used nback

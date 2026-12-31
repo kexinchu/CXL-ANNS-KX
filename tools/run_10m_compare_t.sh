@@ -2,14 +2,15 @@
 # Same-protocol 10M matrix: Baseline (oneshot-FP) / FlashANNS (PQ-64 steal) / Oracle.
 # T=1,8,16. nq=500 seed-42 extent@1100. Does not overwrite freeze claim logs.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=$OUT/nav_10k.bin
 GRAPH=$SRV/diskann_t2i_10m.graph.bin
-PQ_PIV=/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_pivots.bin
-PQ_CMP=/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_compressed.bin
+PQ_PIV=$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_pivots.bin
+PQ_CMP=$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_compressed.bin
 HOST_BYTES=$((2 * 1024 * 1024 * 1024))
 WIN_MIB=128
 LEN=20480004096

@@ -2,8 +2,9 @@
 # Remap 1M DiskANN so each 4K page is a graph-neighbor pair, stage at 910 GiB.
 # Does not write 420/460/900 GiB.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 SRC=${SRC:-$SRV/diskann_t2i_1m.bin}
 OUT=${OUT:-$SRV/diskann_t2i_1m_nbrpage.bin}
 MAP=${MAP:-$SRV/id_to_slot_1m.bin}

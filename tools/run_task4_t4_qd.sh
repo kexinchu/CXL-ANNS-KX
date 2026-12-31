@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Task 4: T=4 QD / dataplane true-cold sweeps. Single-disk nvme2n1/d9 only.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "$ROOT/tools/cxl_anns_hw.sh"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 BIN=$ROOT/serving/search_beam
-KO=/root/chukexin/mem2nvme/host/vmem_sw.ko
+KO=${KO:-$ROOT/third_party/mem2nvme/host/vmem_sw.ko}
 OUT=$ROOT/results/paper_figs
 
 reload() {
@@ -12,9 +15,9 @@ reload() {
     rmmod vmem_sw
   fi
   insmod "$KO" \
-    nvme_dev=/dev/nvme2n1 \
-    target_bdf=0000:d9:00.0 \
-    expected_ssd_size_bytes=1920383410176 \
+    nvme_dev="$CXL_ANNS_NVME1" \
+    target_bdf="$CXL_ANNS_BDF1" \
+    expected_ssd_size_bytes="$CXL_ANNS_SSD_BYTES" \
     ram_size_gib=28 cache_size_gib=4 stripe_size_mib=2
   local i
   for i in $(seq 1 80); do
@@ -28,7 +31,7 @@ reload() {
   bdf=$(cat /sys/module/vmem_sw/parameters/target_bdf)
   echo "vmem_reloaded cache_used=$used nvme=$nvme bdf=$bdf"
   [[ "$used" == "0" ]] || { echo "FAIL cache_used=$used" >&2; return 1; }
-  [[ "$nvme" == "/dev/nvme2n1" ]] || { echo "FAIL nvme=$nvme (want nvme2n1)" >&2; return 1; }
+  [[ "$nvme" == "$CXL_ANNS_NVME1" || "$(readlink -f "$nvme")" == "$(readlink -f "$CXL_ANNS_NVME1")" ]] || { echo "FAIL nvme=$nvme (want $CXL_ANNS_NVME1)" >&2; return 1; }
   python3 - <<'PY'
 import os, mmap, struct, sys
 fd = os.open("/dev/vmem0", os.O_RDWR)
@@ -59,7 +62,7 @@ run_t4() {
     numactl --cpunodebind=0 --membind=0 "$BIN" \
       --vmem-dev /dev/vmem0 --vmem-offset 450971566080 --vmem-len 9600069632 \
       --entry "$CXAN_ENTRY" --queries "$CXAN_QUERIES" --gt "$CXAN_GT" --id-map "$CXAN_ID_MAP" \
-      --graph-file /mnt/disk0/chukexin_motivation/serving_t2i_10m/pagebin_graph.bin \
+      --graph-file $CXL_ANNS_DATA/serving_t2i_10m/pagebin_graph.bin \
       --dram-backend numa --dram-bytes 536870912 \
       --oneshot-fp --k 10 --iters 0 --beam 400 --shuffle-seed 42 \
       --policy P3 --budget $((64<<20)) --pipe-w 16 \
