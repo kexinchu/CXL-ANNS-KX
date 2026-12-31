@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # T2I-10M: P0 vs P3 (prefetch) vs P3+pagebin A (prefetch+reorder). No page-group B.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 RES="$ROOT/results"
 source "$ROOT/tools/cap_enforce.sh"
 BIN="$ROOT/serving/search_beam"

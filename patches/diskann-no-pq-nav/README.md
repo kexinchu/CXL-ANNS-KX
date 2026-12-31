@@ -1,6 +1,6 @@
 # DiskANN `--no_pq_nav` patch
 
-Applies to Microsoft DiskANN `cpp_main` (tested on a local checkout under `/mnt/disk0/chukexin_motivation/DiskANN_cpp`).
+Applies to Microsoft DiskANN `cpp_main` (tested on a local checkout under `${CXL_ANNS_DATA:-datasets}/DiskANN_cpp`).
 
 ## Behavior
 

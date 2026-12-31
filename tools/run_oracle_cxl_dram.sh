@@ -3,9 +3,10 @@
 # Usage: run_oracle_cxl_dram.sh [threads...]   default: 1 4 8 16 32
 # Does not replace host-window 85.8. Does not mmap FPGA BAR / vmem.ko.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 DAX=${DAX:-/dev/dax0.0}
 NAV=${NAV:-$ROOT/results/paper_figs/nav_10k.bin}

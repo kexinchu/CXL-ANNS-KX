@@ -3,9 +3,10 @@
 # Frozen serving prefetcher is PQ-64 end-batch (tools/run_hide_10m_t8_pq.sh).
 # Does not replace 50.25 / 85.8 / 110.94 / 116.29.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=$OUT/nav_1m_10k.bin
 GRAPH=$SRV/diskann_t2i_1m.graph.bin

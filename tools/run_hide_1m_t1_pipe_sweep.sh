@@ -2,9 +2,10 @@
 # T=1 pipe / spec-beam / lookahead sweep on cooccur+trace layout (930 GiB).
 # Does not write 420/460/900. Not a claim row.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=$OUT/nav_1m_10k.bin
 MAP=$SRV/id_to_slot_1m_cooccur.bin

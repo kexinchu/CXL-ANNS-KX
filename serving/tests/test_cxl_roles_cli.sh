@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-bin=/root/chukexin/CXL-ANNS-KX/serving/search_beam
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+bin=$ROOT/serving/search_beam
 set +e
 err=$("$bin" --require-cxl-dram --dram-backend numa --host-bytes $((2*1024*1024*1024)) \
   --entry /dev/null --queries /dev/null 2>&1)

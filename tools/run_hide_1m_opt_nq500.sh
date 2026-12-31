@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Sequential hide-copy opts on test-500 / 950 extent / 100 MiB cache.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=$OUT/nav_1m_10k.bin
 GRAPH=$SRV/diskann_t2i_1m.graph.bin

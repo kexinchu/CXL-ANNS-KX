@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Stage query-rebuilt 10M extent image. Does not write 420/460/800/900/930/950.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 SRC=${SRC:-$SRV/diskann_t2i_10m_extent.bin}
 # 1100 GiB
 VMEM_OFF=${VMEM_OFF:-1181116006400}

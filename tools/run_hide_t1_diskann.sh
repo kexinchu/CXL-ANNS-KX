@@ -2,9 +2,10 @@
 # T=1 hide on DiskANN image staged at a NEW vmem offset (never 420/460 GiB).
 # Corpus must already be on /dev/dax0.0; this copies it to CXL-SSD then searches.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 DAX=${DAX:-/dev/dax0.0}
 NAV=${NAV:-$OUT/nav_10k.bin}

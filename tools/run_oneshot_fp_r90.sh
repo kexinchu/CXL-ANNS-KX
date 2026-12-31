@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # One-shot FP MIPS: find L for recall@10>=TARGET; compare P0 vs P1 (neighbor vector pages).
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-OUT=/mnt/disk0/chukexin_motivation/serving_25m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+OUT=$CXL_ANNS_DATA/serving_25m
 RES="$ROOT/results"
 source "$ROOT/tools/cap_enforce.sh"
 source "$OUT/serve_vmem.env"

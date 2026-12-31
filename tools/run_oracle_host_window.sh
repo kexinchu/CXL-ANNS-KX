@@ -5,15 +5,18 @@
 # Does not mmap FPGA BAR, does not --require-cxl-dram, does not --switch.
 set -euo pipefail
 
-ROOT=/root/chukexin/CXL-ANNS-KX
-MEM2=/root/chukexin/mem2nvme
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "$ROOT/tools/cxl_anns_hw.sh"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+MEM2=${MEM2:-$ROOT/third_party/mem2nvme}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 HOST_BYTES=$((2 * 1024 * 1024 * 1024))
-SSD_BDF=0000:d9:00.0
-SSD_SN=2F50A1360XK3
-SSD_BYTES=1920383410176
+SSD_BDF=${SSD_BDF:-$CXL_ANNS_BDF1}
+SSD_SN=${SSD_SN:-$CXL_ANNS_SSD1_SN}
+SSD_BYTES=${SSD_BYTES:-$CXL_ANNS_SSD_BYTES}
 PAGEBIN_OFF=450971566080
 PAGEBIN_LEN=9600069632
 

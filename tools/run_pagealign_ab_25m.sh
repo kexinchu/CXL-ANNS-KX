@@ -2,8 +2,9 @@
 # A+B vs packed baseline: pagealign layout + id-neighborhood soft-pin (B in search_beam).
 # Recipe: P3 pipe-w=4 install-top=4 fetch-top=0, L=300, nq=100, oneshot-fp, pin-entry, no flush.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-OUT=/mnt/disk0/chukexin_motivation/serving_25m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+OUT=$CXL_ANNS_DATA/serving_25m
 RES="$ROOT/results"
 source "$ROOT/tools/cap_enforce.sh"
 

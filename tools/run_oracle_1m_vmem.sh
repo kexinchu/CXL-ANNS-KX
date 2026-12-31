@@ -2,9 +2,10 @@
 # 1M DiskANN Oracle on /dev/vmem0 after the image is in the 4 GiB page cache.
 # Host keeps only nav_1m_10k.bin. Does not replace 10M claim rows.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=${NAV:-$OUT/nav_1m_10k.bin}
 VMEM_OFF=${VMEM_OFF:-966367641600}

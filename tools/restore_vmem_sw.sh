@@ -5,21 +5,23 @@
 # Restore software CXL-SSD (/dev/vmem0) without switching kernels.
 # Rebuilds vmem_sw for the *running* kernel if vermagic mismatches.
 #
-# Identity (Dell CD8P @ d8): serial 7EU0A01P0XK1, 1920383410176 bytes.
-# Namespace name may drift (was nvme3n1 / nvme3n2; currently nvme1n1).
+# Identity is resolved from CXL_ANNS_BDF0 / CXL_ANNS_SSD0_SN / CXL_ANNS_SSD_BYTES.
+# Namespace name may drift after reboot.
 # Serving 25M layout requires ram_size_gib=28 (stripe map).
 #
-# WARNING: locked T2I-10M pagebin (CXAN1 @ 420 GiB) lives on d9 SN 2F50A1360XK3.
-# This script binds d8 and will NOT see that image. For pagebin Oracle/hide use
-# tools/run_oracle_host_window.sh (single-disk vmem_sw on d9). Never dual-stripe
-# onto the live pagebin.
+# WARNING: the locked T2I-10M pagebin lives on the second backing disk.
+# This script binds the first backing and will NOT see that image. For pagebin
+# Oracle/hide use tools/run_oracle_host_window.sh (single-disk vmem_sw on the
+# second disk). Never dual-stripe onto the live pagebin.
 set -euo pipefail
 
-SRC_KO_DIR=${SRC_KO_DIR:-/root/chukexin/mem2nvme/host}
-REF_TREE=${REF_TREE:-/home/victoryang00/nvme-mem2nvm}
-BDF=0000:d8:00.0
-EXPECTED_SIZE=1920383410176
-EXPECTED_SN=7EU0A01P0XK1
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "$ROOT/tools/cxl_anns_hw.sh"
+SRC_KO_DIR=${SRC_KO_DIR:-$ROOT/third_party/mem2nvme/host}
+BDF=${BDF:-$CXL_ANNS_BDF0}
+EXPECTED_SIZE=${EXPECTED_SIZE:-$CXL_ANNS_SSD_BYTES}
+EXPECTED_SN=${EXPECTED_SN:-$CXL_ANNS_SSD0_SN}
 RAM_GIB=28
 CACHE_GIB=4
 STRIPE_MIB=2

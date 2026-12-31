@@ -2,22 +2,27 @@
 # Abandon the single-disk d9 pagebin/bundle and restage through dual-disk vmem_sw.
 # Caller must have approved destroying the 420/460 GiB single-disk image.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
-DUAL_KO=${DUAL_KO:-/root/chukexin/mem2nvme/host/vmem_sw.ko.6.18-dual}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "$ROOT/tools/cxl_anns_hw.sh"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
+DUAL_KO=${DUAL_KO:-$ROOT/third_party/mem2nvme/host/vmem_sw.ko}
 OUT=$ROOT/results/paper_figs
 LOG=$OUT/hide_dual_restage.log
 mkdir -p "$OUT"
 
 load_dual() {
-  REFUSE_DUAL_FORCE=1 /root/chukexin/mem2nvme/tools/refuse_dual_vmem_sw.sh
+  if [[ -x "$ROOT/third_party/mem2nvme/tools/refuse_dual_vmem_sw.sh" ]]; then
+    REFUSE_DUAL_FORCE=1 "$ROOT/third_party/mem2nvme/tools/refuse_dual_vmem_sw.sh"
+  fi
   if lsmod | awk '{print $1}' | grep -qx vmem_sw; then
     rmmod vmem_sw
   fi
   insmod "$DUAL_KO" \
-    nvme_devs=/dev/nvme1n1,/dev/nvme2n1 \
-    target_bdfs=0000:d8:00.0,0000:d9:00.0 \
-    expected_ssd_sizes_bytes=1920383410176,1920383410176 \
+    nvme_devs="$CXL_ANNS_NVME_DEVS" \
+    target_bdfs="$CXL_ANNS_TARGET_BDFS" \
+    expected_ssd_sizes_bytes="$CXL_ANNS_SSD_SIZES" \
     ram_size_gib=28 cache_size_gib=4 stripe_size_mib=2
   local i
   for i in $(seq 1 80); do

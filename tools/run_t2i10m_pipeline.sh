@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Build Text2Image-10M (200-d ≈5 vec/page) serving stack + P0/P3/P3+pagebin AB.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-DATA=/mnt/disk0/chukexin_motivation/data/text2image_10m
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
-DISKANN=/mnt/disk0/chukexin_motivation/DiskANN_cpp/build/apps
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+DATA=$CXL_ANNS_DATA/data/text2image_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
+DISKANN=$CXL_ANNS_DATA/DiskANN_cpp/build/apps
 source "$ROOT/tools/cap_enforce.sh"
 
 N=10000000
@@ -31,10 +32,10 @@ print("base OK", n, d, "bytes", os.path.getsize(p))
 PY
 
 echo "[2] GT + queries"
-python3 - <<'PY'
+python3 - <<PY
 import struct, os
-raw="/mnt/disk0/chukexin_motivation/data/text2image_10m/text2image-10M"
-out="/mnt/disk0/chukexin_motivation/serving_t2i_10m/gt_10k_k10.ibin"
+raw="$DATA/text2image-10M"
+out="$SRV/gt_10k_k10.ibin"
 nq_use, k_use = 10000, 10
 with open(raw,"rb") as f:
   nq,k=struct.unpack("<II", f.read(8))
@@ -45,8 +46,8 @@ with open(out,"wb") as o:
   for qi in range(nq_use):
     o.write(ids[qi*k*4 : qi*k*4 + k_use*4])
 print("gt", out, os.path.getsize(out))
-src="/mnt/disk0/chukexin_motivation/data/text2image_10m/query.public.100K.fbin"
-dst="/mnt/disk0/chukexin_motivation/serving_t2i_10m/query_10k.fbin"
+src="$DATA/query.public.100K.fbin"
+dst="$SRV/query_10k.fbin"
 with open(src,"rb") as f:
   n,d=struct.unpack("<II", f.read(8))
   payload=f.read(10000*d*4)

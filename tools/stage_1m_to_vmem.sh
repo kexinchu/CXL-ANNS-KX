@@ -2,8 +2,9 @@
 # Stage a 1M DiskANN prefix onto /dev/vmem0 at a NEW offset (not 420/460 GiB).
 # Dual-stripe vmem is OK here: this is a new image, not the live pagebin.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 SRC=${SRC:-$SRV/diskann_t2i_10m.bin}
 HOST_1M=${HOST_1M:-$SRV/diskann_t2i_1m.bin}
 NAV=${NAV:-$ROOT/results/paper_figs/nav_1m_10k.bin}

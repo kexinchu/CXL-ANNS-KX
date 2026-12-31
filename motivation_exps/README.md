@@ -3,7 +3,7 @@
 唯一有效路径：`/dev/vmem0` 统一地址空间（mmap + 计数器）。
 
 ```bash
-cd /root/chukexin/motivation_exps
+cd motivation_exps
 ./motivation vmem-identity
 ./scripts/run_vmem_laion.sh
 ```

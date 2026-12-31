@@ -1,0 +1,19 @@
+{
+  "device": "/dev/vmem0",
+  "sysfs": "/sys/class/vmem/vmem0",
+  "cache_limit": 4294967296,
+  "required_dirty_bytes": 0,
+  "required_io_errors": 0,
+  "sample_pages": 32,
+  "sample_seed": 20260904,
+  "backend": "software",
+  "backing_count": 2,
+  "nvme_dev": [
+    "${CXL_ANNS_NVME0:-/dev/disk/by-id/nvme-Dell_DC_NVMe_CD8P_E3.S_1.92TB_7EU0A01P0XK1}",
+    "${CXL_ANNS_NVME1:-/dev/disk/by-id/nvme-Dell_DC_NVMe_CD8P_E3.S_1.92TB_2F50A1360XK3}"
+  ],
+  "target_bdf": [
+    "${CXL_ANNS_BDF0:-0000:d8:00.0}",
+    "${CXL_ANNS_BDF1:-0000:d9:00.0}"
+  ]
+}

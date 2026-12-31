@@ -2,8 +2,9 @@
 # Pack pagebin+graph onto /dev/dax0.0 as version-2 DiskANN (STRIDE=2048).
 # Does not touch the 420 GiB pagebin vmem offset.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 DAX=${DAX:-/dev/dax0.0}
 STRIDE=${STRIDE:-2048}
 NAV=${NAV:-$ROOT/results/paper_figs/nav_10k.bin}

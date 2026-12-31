@@ -4,18 +4,19 @@
 # Does not write 420/460/800/900/930/950/1100.
 # Does not replace 50.25 / 49.25 / 85.8.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
 BIN=$ROOT/serving/search_beam
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 OUT=$ROOT/results/paper_figs
 NAV=$OUT/nav_10k.bin
 GRAPH=$SRV/diskann_t2i_10m.graph.bin
 if [[ "${PQ_BYTES:-64}" == "64" ]]; then
-  PQ_PIV=${PQ_PIV:-/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_pivots.bin}
-  PQ_CMP=${PQ_CMP:-/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i64_pq_compressed.bin}
+  PQ_PIV=${PQ_PIV:-$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_pivots.bin}
+  PQ_CMP=${PQ_CMP:-$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i64_pq_compressed.bin}
 else
-  PQ_PIV=${PQ_PIV:-/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i_pq_pivots.bin}
-  PQ_CMP=${PQ_CMP:-/mnt/disk0/chukexin_motivation/pipeann_t2i10m/idx_t2i_pq_compressed.bin}
+  PQ_PIV=${PQ_PIV:-$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i_pq_pivots.bin}
+  PQ_CMP=${PQ_CMP:-$CXL_ANNS_DATA/pipeann_t2i10m/idx_t2i_pq_compressed.bin}
 fi
 HOST_BYTES=$((2 * 1024 * 1024 * 1024))
 LEN=20480004096

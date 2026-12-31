@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # Cold paper eval on this boot. Reloads vmem_sw between true-cold rows.
 set -euo pipefail
-ROOT=/root/chukexin/CXL-ANNS-KX
-SRV=/mnt/disk0/chukexin_motivation/serving_t2i_10m
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck disable=SC1091
+source "$ROOT/tools/cxl_anns_hw.sh"
+CXL_ANNS_DATA=${CXL_ANNS_DATA:-$ROOT/datasets}
+SRV=$CXL_ANNS_DATA/serving_t2i_10m
 BIN=$ROOT/serving/search_beam
-KO=/root/chukexin/mem2nvme/host/vmem_sw.ko
+KO=${KO:-$ROOT/third_party/mem2nvme/host/vmem_sw.ko}
 OUTDIR=$ROOT/results/paper_figs
 LOG=$OUTDIR/2026-08-30-eval.log
 CSV=$OUTDIR/2026-08-30-eval.csv
 MD=$OUTDIR/2026-08-30-eval-run.md
 
-NVME=/dev/nvme4n1
-BDF=0000:d9:00.0
-SSD_BYTES=1920383410176
+NVME=${NVME:-$CXL_ANNS_NVME1}
+BDF=${BDF:-$CXL_ANNS_BDF1}
+SSD_BYTES=${SSD_BYTES:-$CXL_ANNS_SSD_BYTES}
 
 unset CXAN_ID_MAP
 # shellcheck disable=SC1091

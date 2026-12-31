@@ -1,0 +1,25 @@
+matrix,concurrency_k,numerator,denominator,metric,pairs,median,minimum,maximum,source_file
+F1,1,C,E,qps_ratio,5,0.9686169239705115,0.9441121236961252,0.9906922759364568,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,1,C,E,p99_ratio,5,0.9856618054393895,0.9768659721674345,1.0124228940747797,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,1,C,D,qps_ratio,5,4.872834517434074,4.127090328720936,5.053897858771825,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,1,C,D,p99_ratio,5,0.20719140383726684,0.2013536098596148,0.24908016436247266,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,1,C,P,qps_ratio,5,0.9945004858928802,0.9766933193830245,1.025012964740553,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,1,C,P,p99_ratio,5,1.0264832677714786,1.006798089130722,1.0331842720620088,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,8,C,E,qps_ratio,5,1.0944522242292423,1.0918818451139283,1.0992250823160117,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,8,C,E,p99_ratio,5,0.826850104459681,0.7597305181806662,0.8337445175500794,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,8,C,D,qps_ratio,5,1.179738956546594,1.125623324316974,1.1878879228319839,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,8,C,D,p99_ratio,5,1.1200973596984207,1.0787797992399382,1.1290393910190544,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,8,C,P,qps_ratio,5,1.0789642972633986,1.0642683701181441,1.0858247411284692,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F1,8,C,P,p99_ratio,5,0.8362139118925206,0.8102855534402075,0.8700311030979712,analysis/formal-two-evidence-20261206-v1/f1-complete/paired-summary.csv
+F3b,8,native-c1g,flash-c1g,qps_ratio,5,4.1455807205954684,4.04878816057212,4.197599104041371,analysis/formal-two-evidence-20261206-v1/f3-complete/paired-summary.csv
+F3b,8,native-c1g,flash-c1g,p99_ratio,5,0.31701675874866736,0.2905530510093034,0.36237580749558806,analysis/formal-two-evidence-20261206-v1/f3-complete/paired-summary.csv
+F3b,8,flash-c1g,flash-c256,qps_ratio,5,3.2764836524538574,3.1915944084288643,3.355185288149137,analysis/formal-two-evidence-20261206-v1/f3-complete/paired-summary.csv
+F3b,8,flash-c1g,flash-c256,p99_ratio,5,0.2989720470950025,0.2766056721300205,0.302208279588968,analysis/formal-two-evidence-20261206-v1/f3-complete/paired-summary.csv
+F2,8,F1 C,native PipeANN in audited policy-B service,qps_ratio,5,7.343759081923772,7.245841550524071,7.404315638392126,analysis/formal-two-evidence-20261206-v1/f2-native-complete/paired-summary.csv
+F2,8,F1 C,native PipeANN in audited policy-B service,p99_ratio,5,0.20114038093615416,0.19065865036340157,0.201200451751771,analysis/formal-two-evidence-20261206-v1/f2-native-complete/paired-summary.csv
+F3a,1,cache,base,qps_ratio,5,1.0022016767505428,1.001885110191737,1.0127871802497004,evidence/f3a-post-vm-v2/f3a-aggregate-v2/summary.json
+F3a,1,cache,base,p99_ratio,5,0.9892480700845345,0.9856385859702609,0.9964562036603061,evidence/f3a-post-vm-v2/f3a-aggregate-v2/summary.json
+F3a,1,prefetch,base,qps_ratio,5,1.037266963105716,1.0272460564646477,1.0484010070638428,evidence/f3a-post-vm-v2/f3a-aggregate-v2/summary.json
+F3a,1,prefetch,base,p99_ratio,5,0.9741110386116038,0.9566782708812851,0.9852965148335344,evidence/f3a-post-vm-v2/f3a-aggregate-v2/summary.json
+F3a,1,both,base,qps_ratio,5,1.0382698616590884,1.03627852622618,1.0479873318325008,evidence/f3a-post-vm-v2/f3a-aggregate-v2/summary.json
+F3a,1,both,base,p99_ratio,5,0.9710532953068312,0.9585509753690211,0.9782681292496087,evidence/f3a-post-vm-v2/f3a-aggregate-v2/summary.json
