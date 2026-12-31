@@ -20,42 +20,6 @@ third_party/PipeANN      PipeANN baseline (submodule)
 third_party/mem2nvme     Paper dual-SSD /dev/vmem0 driver snapshot
 ```
 
-## Third-party code
-
-Clone with the PipeANN submodule:
-
-```bash
-git clone --recurse-submodules <this-repo>
-# or, after a plain clone:
-git submodule update --init --recursive
-```
-
-| Component | Source | Pin |
-|---|---|---|
-| PipeANN | https://github.com/thustorage/PipeANN.git | `2ec84fe20c37dc3cc236b66f7eba31c0cc80bf1e` |
-| mem2nvme | vendored paper snapshot in `third_party/mem2nvme` | dual-SSD `vmem_sw` used by the evaluation |
-
-`third_party/PipeANN` is the unmodified upstream pin used as the paper
-baseline (native block I/O). `third_party/mem2nvme` is the dual-SSD driver
-tree required by `experiments/eval/flashanns/live-contract.json`
-(`backing_count: 2`, `nvme_devs`, `target_bdfs`). The public GitHub `main`
-of mem2nvme is single-disk and cannot load that contract.
-
-Build the software backend with the kernel headers for the running kernel:
-
-```bash
-make driver
-sudo insmod third_party/mem2nvme/host/vmem_sw.ko \
-  nvme_devs="$CXL_ANNS_NVME0,$CXL_ANNS_NVME1" \
-  target_bdfs="$CXL_ANNS_BDF0,$CXL_ANNS_BDF1" \
-  expected_ssd_sizes_bytes=1920383410176,1920383410176 \
-  ram_size_gib=28 cache_size_gib=4 stripe_size_mib=2
-```
-
-This repository does not set a top-level open-source license.
-`vmem_sw` sources carry `SPDX-License-Identifier: GPL-2.0`. PipeANN keeps
-its upstream Apache-2.0 license.
-
 ## Machine and device IDs
 
 Dataset paths use `CXL_ANNS_DATA` (default `datasets/`). NVMe devices, PCI
